@@ -3,13 +3,13 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Trophy, Zap, Flame, Crown, CheckCircle2, Clock, RefreshCw } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useUser } from '../contexts/UserContext'
-import { badgesApi, ranksApi, caseStudiesApi, usersApi, Badge as BadgeType, Rank as RankType, Content, UserBadge } from '../services/api'
+import { badgesApi, ranksApi, caseStudiesApi, usersApi, resolveMediaUrl, Badge as BadgeType, Rank as RankType, Content, UserBadge } from '../services/api'
 import { useApi } from '../hooks/useApi'
 import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
 import Badge from '../components/ui/Badge'
 import ProgressBar from '../components/ui/ProgressBar'
-import ImageUploadButton from '../components/ui/ImageUploadButton'
+import ImageUploadField from '../components/ui/ImageUploadField'
 import { showToast } from '../utils/toast'
 import { BadgeVisual } from './admin/BadgesManagement'
 
@@ -164,10 +164,10 @@ export default function Profile() {
       <Card className="p-6 bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white border-0 shadow-lg">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="flex items-center gap-5">
-            {user?.photoUrl && user.photoUrl.startsWith('http') ? (
+            {resolveMediaUrl(user?.photoUrl) ? (
               <img
-                src={user.photoUrl}
-                alt={user.fullName}
+                src={resolveMediaUrl(user?.photoUrl)}
+                alt={user?.fullName || 'Foto de perfil'}
                 className="w-20 h-20 rounded-2xl object-cover shadow-md border-2 border-white/20"
               />
             ) : (
@@ -663,19 +663,13 @@ export default function Profile() {
                 />
               </div>
               <div className="sm:col-span-2">
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-semibold text-slate-700">Foto de Perfil</label>
-                  <ImageUploadButton
-                    onImageUploaded={(url) => setEditPhotoUrl(url)}
-                    label="Fazer Upload de Foto"
-                  />
-                </div>
-                <input
-                  type="text"
+                <ImageUploadField
+                  label="Foto de Perfil"
                   value={editPhotoUrl}
-                  onChange={(e) => setEditPhotoUrl(e.target.value)}
-                  placeholder="URL da sua foto ou envie um arquivo"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-500"
+                  onChange={setEditPhotoUrl}
+                  uploadLabel="Fazer Upload de Foto"
+                  emptyText="Nenhuma foto de perfil enviada"
+                  shape="circle"
                 />
               </div>
               <div className="sm:col-span-2">

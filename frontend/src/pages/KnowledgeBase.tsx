@@ -21,7 +21,7 @@ import DescriptionRenderer from '../components/ui/DescriptionRenderer'
 import TopicMediaPreview from '../components/ui/TopicMediaPreview'
 import ImageFullscreenModal from '../components/ui/ImageFullscreenModal'
 import { useAuth } from '../contexts/AuthContext'
-import { forumApi, caseStudiesApi, categoriesApi } from '../services/api'
+import { forumApi, caseStudiesApi, categoriesApi, resolveMediaUrl } from '../services/api'
 import { getItemVote, toggleItemVote } from '../utils/nexpStore'
 import { showToast, showConfirm } from '../utils/toast'
 
@@ -305,7 +305,7 @@ export default function KnowledgeBase() {
           }),
           category: c.categoryName || 'Tecnologia & DevOps',
           type: c.type === 1 ? 'Artigo' : c.type === 2 ? 'Erro Comum' : 'Estudo de Caso',
-          image: c.imageUrl || 'https://images.unsplash.com/photo-1552664730-d307ca884978?w=400&h=200&fit=crop',
+          image: resolveMediaUrl(c.imageUrl) || 'https://images.unsplash.com/photo-1552664730-d307ca884978?w=400&h=200&fit=crop',
         }))
         setCaseStudiesList(mappedCases)
       }

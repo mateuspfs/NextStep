@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useUser } from '../../contexts/UserContext'
-import { badgesApi, Badge as BadgeType } from '../../services/api'
+import { badgesApi, resolveMediaUrl, Badge as BadgeType } from '../../services/api'
 import { showToast, showConfirm } from '../../utils/toast'
 import Card from '../../components/ui/Card'
 import Button from '../../components/ui/Button'
@@ -84,8 +84,8 @@ export function BadgeVisual({
   const iconDim =
     size === 'sm' ? 'w-5 h-5' : size === 'lg' ? 'w-8 h-8' : 'w-7 h-7'
 
-  const hasCustomImage =
-    Boolean(badge.iconUrl && badge.iconUrl.trim().length > 0) && !imgFailed
+  const resolvedUrl = resolveMediaUrl(badge.iconUrl)
+  const hasCustomImage = Boolean(resolvedUrl) && !imgFailed
 
   if (!unlocked) {
     return (
@@ -103,7 +103,7 @@ export function BadgeVisual({
         className={`${dim} rounded-xl overflow-hidden border border-slate-200 bg-white shadow-sm shrink-0 flex items-center justify-center`}
       >
         <img
-          src={badge.iconUrl}
+          src={resolvedUrl}
           alt={badge.name}
           className="w-full h-full object-cover"
           onError={() => setImgFailed(true)}
@@ -545,13 +545,11 @@ export default function BadgesManagement() {
                       )}
                     </div>
                   </div>
-                  <input
-                    type="text"
-                    value={badgeIconUrl}
-                    onChange={(e) => setBadgeIconUrl(e.target.value)}
-                    placeholder="Deixe vazio para usar o ícone padrão ou informe/envie uma imagem..."
-                    className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                  />
+                  <p className="text-[11px] text-slate-500">
+                    {badgeIconUrl
+                      ? 'Imagem personalizada carregada. Clique em "Usar Padrão" para voltar ao ícone de raridade.'
+                      : 'Nenhuma imagem enviada — exibindo o ícone padrão da raridade.'}
+                  </p>
                 </div>
               </div>
 

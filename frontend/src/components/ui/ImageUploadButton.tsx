@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react'
 import { uploadsApi } from '../../services/api'
 import { useAuth } from '../../contexts/AuthContext'
+import { showErrorToast } from '../../utils/toast'
 
 interface ImageUploadButtonProps {
   onImageUploaded: (url: string) => void
@@ -32,7 +33,9 @@ export default function ImageUploadButton({
       const result = await uploadsApi.uploadImage(file, token || undefined)
       onImageUploaded(result.url)
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Erro ao enviar imagem')
+      const msg = err instanceof Error ? err.message : 'Erro ao enviar imagem'
+      setUploadError(msg)
+      showErrorToast(msg, 'Ocorreu um erro no upload')
     } finally {
       setIsUploading(false)
       if (fileInputRef.current) {

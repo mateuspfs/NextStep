@@ -11,7 +11,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
-import { processesApi, caseStudiesApi, usersApi, statsApi, ProcessDto, Content, User } from '../../services/api'
+import { processesApi, caseStudiesApi, usersApi, statsApi, resolveMediaUrl, ProcessDto, Content, User } from '../../services/api'
 import { getNexPRedemptions, saveNexPRedemptions, NexPRedemption } from '../../utils/nexpStore'
 import { showToast } from '../../utils/toast'
 import Card from '../../components/ui/Card'
@@ -330,9 +330,9 @@ export default function ApprovalsManagement() {
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-3">
-                  {item.userPhoto && item.userPhoto.startsWith('http') ? (
+                  {resolveMediaUrl(item.userPhoto) ? (
                     <img
-                      src={item.userPhoto}
+                      src={resolveMediaUrl(item.userPhoto)}
                       alt={item.userName}
                       className="w-11 h-11 rounded-full object-cover border border-slate-200"
                     />
@@ -414,9 +414,9 @@ export default function ApprovalsManagement() {
               {/* Top User Summary Header */}
               <div className="flex items-start justify-between border-b border-slate-200 pb-4">
                 <div className="flex items-center gap-4">
-                  {metrics.photo && metrics.photo.startsWith('http') ? (
+                  {resolveMediaUrl(metrics.photo) ? (
                     <img
-                      src={metrics.photo}
+                      src={resolveMediaUrl(metrics.photo)}
                       alt={selectedItem.userName}
                       className="w-14 h-14 rounded-2xl object-cover border border-slate-200"
                     />

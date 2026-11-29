@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { Trophy, Crown, Flame, Zap, Sparkles, Star, X } from 'lucide-react'
-import { UserBadge } from '../../services/api'
+import { UserBadge, resolveMediaUrl } from '../../services/api'
 import Button from './Button'
 
 interface BadgeUnlockModalProps {
@@ -110,11 +110,11 @@ export default function BadgeUnlockModal({ badge, onClose, onViewGallery }: Badg
           <div
             className={`w-28 h-28 rounded-2xl ${rarity.iconBg} p-1 shadow-lg flex items-center justify-center ring-4 ring-white/10 relative transform hover:scale-105 transition-transform`}
           >
-            {badge.badgeIconUrl && badge.badgeIconUrl.startsWith('http') ? (
+            {resolveMediaUrl(badge.badgeIconUrl) ? (
               <img
-                src={badge.badgeIconUrl}
+                src={resolveMediaUrl(badge.badgeIconUrl)}
                 alt={badge.badgeName}
-                className="w-20 h-20 object-contain drop-shadow-md"
+                className="w-20 h-20 object-contain drop-shadow-md rounded-xl"
                 onError={(e) => {
                   e.currentTarget.style.display = 'none'
                 }}

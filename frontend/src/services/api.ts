@@ -10,6 +10,25 @@ function resolveApiBaseUrl() {
 }
 
 const API_BASE_URL = resolveApiBaseUrl()
+const API_ORIGIN = API_BASE_URL.replace(/\/api$/, '')
+
+export function resolveMediaUrl(url?: string | null): string {
+  if (!url) return ''
+  const trimmed = url.trim()
+  if (!trimmed || trimmed === 'MUST_CHANGE_PWD') return ''
+  if (
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('blob:')
+  ) {
+    return trimmed
+  }
+  if (trimmed.startsWith('/')) {
+    return `${API_ORIGIN}${trimmed}`
+  }
+  return `${API_ORIGIN}/${trimmed}`
+}
 
 interface RequestOptions {
   method?: string

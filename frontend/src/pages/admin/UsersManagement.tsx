@@ -17,7 +17,7 @@ import {
   ChevronDown,
 } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
-import { usersApi, caseStudiesApi, processesApi, coursesApi, categoriesApi, quizzesApi, Content, ProcessDto } from '../../services/api'
+import { usersApi, caseStudiesApi, processesApi, coursesApi, categoriesApi, quizzesApi, resolveMediaUrl, Content, ProcessDto } from '../../services/api'
 import { useApi } from '../../hooks/useApi'
 import {
   getSavedActivityInsights,
@@ -28,7 +28,7 @@ import { showToast, showConfirm } from '../../utils/toast'
 import Card from '../../components/ui/Card'
 import Button from '../../components/ui/Button'
 import Badge from '../../components/ui/Badge'
-import ImageUploadButton from '../../components/ui/ImageUploadButton'
+import ImageUploadField from '../../components/ui/ImageUploadField'
 
 interface User {
   id: string
@@ -503,9 +503,9 @@ export default function UsersManagement() {
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                     {/* User Identity */}
                     <div className="flex items-center gap-3.5">
-                      {u.photoUrl && u.photoUrl.startsWith('http') ? (
+                      {resolveMediaUrl(u.photoUrl) ? (
                         <img
-                          src={u.photoUrl}
+                          src={resolveMediaUrl(u.photoUrl)}
                           alt={u.fullName}
                           className="w-12 h-12 rounded-2xl object-cover border border-slate-200"
                         />
@@ -837,22 +837,14 @@ export default function UsersManagement() {
                   className="w-full px-4 py-2.5 border border-slate-200 rounded-lg text-sm"
                 />
               </div>
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-sm font-medium text-slate-700">Foto do Usuário (opcional)</label>
-                  <ImageUploadButton
-                    onImageUploaded={(url) => setNewUser((prev) => ({ ...prev, photoUrl: url }))}
-                    label="Enviar Foto"
-                  />
-                </div>
-                <input
-                  type="text"
-                  value={newUser.photoUrl}
-                  onChange={(e) => setNewUser({ ...newUser, photoUrl: e.target.value })}
-                  placeholder="URL da foto ou envie uma imagem"
-                  className="w-full px-4 py-2 border border-slate-200 rounded-lg text-sm"
-                />
-              </div>
+              <ImageUploadField
+                label="Foto do Usuário (opcional)"
+                value={newUser.photoUrl}
+                onChange={(url) => setNewUser((prev) => ({ ...prev, photoUrl: url }))}
+                uploadLabel="Enviar Foto"
+                emptyText="Nenhuma foto enviada"
+                shape="circle"
+              />
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block text-sm font-medium text-slate-700">

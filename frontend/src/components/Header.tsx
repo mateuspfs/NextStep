@@ -3,7 +3,7 @@ import { useNavigate, Link, useLocation } from 'react-router-dom'
 import { Search, HelpCircle, Zap, Bell, Settings, LogOut, X } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useUser } from '../contexts/UserContext'
-import { processesApi, coursesApi, forumApi } from '../services/api'
+import { processesApi, coursesApi, forumApi, resolveMediaUrl } from '../services/api'
 
 interface SearchItem {
   id: string
@@ -388,10 +388,10 @@ export default function Header({ onOpenPasswordReset }: HeaderProps) {
           title="Meu Perfil e Conquistas"
           className="flex items-center gap-2 p-1 rounded-full hover:ring-2 hover:ring-blue-200 transition-all"
         >
-          {user?.photoUrl && user.photoUrl.startsWith('http') ? (
+          {resolveMediaUrl(user?.photoUrl) ? (
             <img
-              src={user.photoUrl}
-              alt={user.fullName}
+              src={resolveMediaUrl(user?.photoUrl)}
+              alt={user?.fullName || 'Avatar'}
               className="w-8 h-8 rounded-full object-cover border border-slate-200"
             />
           ) : (

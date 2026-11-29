@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import ImageFullscreenModal from './ImageFullscreenModal'
+import { resolveMediaUrl } from '../../services/api'
 
 interface DescriptionRendererProps {
   content?: string
@@ -22,13 +23,17 @@ export default function DescriptionRenderer({
   const isHtml = /<[a-z][\s\S]*>/i.test(content)
 
   if (isHtml) {
+    const resolvedHtml = content.replace(
+      /src="(\/uploads\/[^"]+)"/gi,
+      (_match, relPath: string) => `src="${resolveMediaUrl(relPath)}"`
+    )
     return (
       <>
         <div
           className={`prose prose-sm max-w-none text-slate-700 leading-relaxed [&_img]:rounded-lg [&_img]:shadow-xs [&_img]:max-h-96 [&_img]:object-contain [&_img]:cursor-zoom-in [&_img]:my-3 hover:[&_img]:opacity-95 ${
             clampLines ? `line-clamp-${clampLines}` : ''
           } ${className}`}
-          dangerouslySetInnerHTML={{ __html: content }}
+          dangerouslySetInnerHTML={{ __html: resolvedHtml }}
           onClick={(e) => {
             const target = e.target as HTMLElement
             if (target.tagName === 'IMG') {
@@ -78,13 +83,14 @@ export default function DescriptionRenderer({
         )
       }
 
+      const resolvedSrc = resolveMediaUrl(part.url)
       return (
         <figure key={`img-${index}`} className="my-3 block">
           <img
-            src={part.url}
+            src={resolvedSrc}
             alt={part.alt}
             loading="lazy"
-            onClick={() => setZoomedImage(part.url)}
+            onClick={() => setZoomedImage(resolvedSrc)}
             className="max-h-96 max-w-full rounded-lg border border-slate-200 shadow-sm object-contain cursor-zoom-in hover:opacity-95 transition-all bg-slate-50"
           />
           {part.alt && part.alt !== 'Imagem' && (

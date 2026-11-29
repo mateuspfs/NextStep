@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Amazon;
 using Amazon.Runtime;
 using Amazon.S3;
@@ -46,6 +45,15 @@ public class MediaService : IMediaService
             ?? Environment.GetEnvironmentVariable("AWS_REGION")
             ?? "us-east-1";
 
+        // Copia o stream de upload para memória antes de tentar enviar ao S3,
+        // pois o AWS SDK fecha o InputStream (AutoCloseStream = true) mesmo quando ocorre erro.
+        byte[] fileBytes;
+        using (var bufferStream = new MemoryStream())
+        {
+            await fileStream.CopyToAsync(bufferStream, cancellationToken);
+            fileBytes = bufferStream.ToArray();
+        }
+
         try
         {
             var regionEndpoint = RegionEndpoint.GetBySystemName(regionName) ?? RegionEndpoint.USEast1;
@@ -65,12 +73,14 @@ public class MediaService : IMediaService
             }
 
             using (s3Client)
+            using (var s3Stream = new MemoryStream(fileBytes))
             {
                 var putRequest = new PutObjectRequest
                 {
                     BucketName = bucketName,
                     Key = s3Key,
-                    InputStream = fileStream,
+                    InputStream = s3Stream,
+                    AutoCloseStream = false,
                     ContentType = string.IsNullOrWhiteSpace(contentType) ? "image/png" : contentType
                 };
 
@@ -85,21 +95,13 @@ public class MediaService : IMediaService
         {
             _logger.LogWarning(ex, "Falha ao enviar imagem para o S3 ({BucketName}). Utilizando armazenamento local como fallback...", bucketName);
 
-            // Local disk fallback
+            // Local disk fallback usando os bytes já em memória (evita ObjectDisposedException no ReferenceReadStream)
             var webRoot = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
             var targetDir = Path.Combine(webRoot, "uploads", "images", datePrefix.Replace('/', Path.DirectorySeparatorChar));
             Directory.CreateDirectory(targetDir);
 
             var localFilePath = Path.Combine(targetDir, uniqueFileName);
-            if (fileStream.CanSeek)
-            {
-                fileStream.Position = 0;
-            }
-
-            using (var localStream = new FileStream(localFilePath, FileMode.Create, FileAccess.Write))
-            {
-                await fileStream.CopyToAsync(localStream, cancellationToken);
-            }
+            await File.WriteAllBytesAsync(localFilePath, fileBytes, cancellationToken);
 
             var localUrl = $"/uploads/images/{datePrefix}/{uniqueFileName}";
             _logger.LogInformation("Imagem salva localmente: {LocalUrl}", localUrl);

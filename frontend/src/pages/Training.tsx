@@ -27,6 +27,7 @@ import {
   processesApi,
   caseStudiesApi,
   usersApi,
+  resolveMediaUrl,
   Course,
   QuizDto,
   QuizSubmissionResult,
@@ -865,9 +866,9 @@ export default function Training() {
                       className="p-4 hover:shadow-md hover:border-blue-200 transition-all cursor-pointer group"
                     >
                       <div className="flex items-center gap-4">
-                        {course.thumbnailUrl ? (
+                        {resolveMediaUrl(course.thumbnailUrl) ? (
                           <img
-                            src={course.thumbnailUrl}
+                            src={resolveMediaUrl(course.thumbnailUrl)}
                             alt={course.title}
                             className="w-12 h-12 rounded-lg object-cover shadow-2xs shrink-0"
                           />
@@ -1041,9 +1042,9 @@ export default function Training() {
               </button>
             </div>
 
-            {selectedCourse.thumbnailUrl && (
+            {resolveMediaUrl(selectedCourse.thumbnailUrl) && (
               <img
-                src={selectedCourse.thumbnailUrl}
+                src={resolveMediaUrl(selectedCourse.thumbnailUrl)}
                 alt={selectedCourse.title}
                 className="w-full h-44 rounded-lg object-cover shadow-xs"
               />

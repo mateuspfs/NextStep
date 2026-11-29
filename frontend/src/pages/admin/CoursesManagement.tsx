@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
-import { coursesApi, categoriesApi, Course, Category } from '../../services/api'
+import { coursesApi, categoriesApi, resolveMediaUrl, Course, Category } from '../../services/api'
 import { useApi } from '../../hooks/useApi'
 import Card from '../../components/ui/Card'
 import Button from '../../components/ui/Button'
 import Badge from '../../components/ui/Badge'
 import DescriptionField from '../../components/ui/DescriptionField'
-import ImageUploadButton from '../../components/ui/ImageUploadButton'
+import ImageUploadField from '../../components/ui/ImageUploadField'
 import TopicMediaPreview from '../../components/ui/TopicMediaPreview'
 import { showToast, showConfirm } from '../../utils/toast'
 
@@ -197,7 +197,7 @@ export default function CoursesManagement() {
                 </Badge>
               </div>
               <h3 className="text-lg font-bold text-slate-900 mb-1">{course.title}</h3>
-              <TopicMediaPreview content={course.thumbnailUrl ? `<img src="${course.thumbnailUrl}" /> ${course.description}` : course.description} clampLines={2} />
+              <TopicMediaPreview content={resolveMediaUrl(course.thumbnailUrl) ? `<img src="${resolveMediaUrl(course.thumbnailUrl)}" /> ${course.description}` : course.description} clampLines={2} />
             </div>
 
             <div className="flex items-center justify-between pt-3 border-t border-slate-100 text-xs text-slate-500">
@@ -262,29 +262,14 @@ export default function CoursesManagement() {
                 />
               </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-sm font-medium text-slate-700">Imagem de Capa (Thumbnail)</label>
-                  <ImageUploadButton
-                    onImageUploaded={(url) => setNewCourse({ ...newCourse, thumbnailUrl: url })}
-                    label="Upload de Capa"
-                  />
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="url"
-                    value={newCourse.thumbnailUrl}
-                    onChange={(e) => setNewCourse({ ...newCourse, thumbnailUrl: e.target.value })}
-                    placeholder="https://... ou faça upload de uma imagem do seu dispositivo"
-                    className="w-full px-4 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                  />
-                  {newCourse.thumbnailUrl && (
-                    <div className="w-12 h-10 rounded-md border border-slate-200 overflow-hidden shrink-0 bg-slate-100 flex items-center justify-center">
-                      <img src={newCourse.thumbnailUrl} alt="Preview" className="w-full h-full object-cover" />
-                    </div>
-                  )}
-                </div>
-              </div>
+              <ImageUploadField
+                label="Imagem de Capa (Thumbnail)"
+                value={newCourse.thumbnailUrl}
+                onChange={(url) => setNewCourse({ ...newCourse, thumbnailUrl: url })}
+                uploadLabel="Upload de Capa"
+                emptyText="Nenhuma imagem de capa enviada"
+                shape="banner"
+              />
 
               <DescriptionField
                 label="Descrição do Curso"
