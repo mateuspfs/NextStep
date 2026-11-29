@@ -112,9 +112,20 @@ export const usersApi = {
   getAll: (token?: string) => apiRequest<User[]>('/users', { token }),
   getById: (id: string, token?: string) => apiRequest<User>(`/users/${id}`, { token }),
   create: (data: CreateUserData, token?: string) =>
-    apiRequest<User>('/users', { method: 'POST', body: data, token }),
+    apiRequest<User>('/users', {
+      method: 'POST',
+      body: { ...data, role: data.role === 'Admin' ? 1 : 0 },
+      token,
+    }),
   update: (id: string, data: UpdateUserData, token?: string) =>
-    apiRequest<User>(`/users/${id}`, { method: 'PUT', body: data, token }),
+    apiRequest<User>(`/users/${id}`, {
+      method: 'PUT',
+      body: {
+        ...data,
+        ...(data.role !== undefined ? { role: data.role === 'Admin' ? 1 : 0 } : {}),
+      },
+      token,
+    }),
   delete: (id: string, token?: string) =>
     apiRequest(`/users/${id}`, { method: 'DELETE', token }),
 }

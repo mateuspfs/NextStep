@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using NextStep.Domain.Entities;
 
 namespace NextStep.Application.DTOs.Auth;
@@ -20,6 +21,7 @@ public class CreateUserRequest
     public string? PhotoUrl { get; set; }
 
     [Required]
+    [JsonConverter(typeof(JsonStringEnumConverter))]
     public UserRole Role { get; set; }
 }
 
@@ -37,5 +39,6 @@ public class UpdateUserRequest
 
     public string? PhotoUrl { get; set; }
 
+    [JsonConverter(typeof(JsonStringEnumConverter))]
     public UserRole? Role { get; set; }
 }
