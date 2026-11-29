@@ -29,6 +29,38 @@ type ConfirmListener = (req: SweetConfirmRequest) => void
 
 const listeners = new Set<ToastListener>()
 const confirmListeners = new Set<ConfirmListener>()
+let lastErrorSignature = ''
+let lastErrorTimestamp = 0
+
+export function extractErrorMessage(error: unknown): string {
+  if (!error) return ''
+  if (typeof error === 'string') return error.trim()
+  if (error instanceof Error) return error.message.trim()
+  if (typeof error === 'object') {
+    const obj = error as Record<string, unknown>
+    if (typeof obj.message === 'string' && obj.message.trim()) return obj.message.trim()
+    if (typeof obj.detail === 'string' && obj.detail.trim()) return obj.detail.trim()
+    if (typeof obj.title === 'string' && obj.title.trim()) return obj.title.trim()
+  }
+  return ''
+}
+
+export function showErrorToast(error?: unknown, title = 'Ocorreu um erro') {
+  const detail = extractErrorMessage(error)
+  const signature = `${title}::${detail}`
+  const now = Date.now()
+  if (signature === lastErrorSignature && now - lastErrorTimestamp < 1800) {
+    return
+  }
+  lastErrorSignature = signature
+  lastErrorTimestamp = now
+
+  showToast(title, {
+    type: 'error',
+    subtitle: detail || 'Não foi possível concluir a operação. Tente novamente.',
+    duration: 5000,
+  })
+}
 
 export function subscribeToToasts(listener: ToastListener): () => void {
   listeners.add(listener)

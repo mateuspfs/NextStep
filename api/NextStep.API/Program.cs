@@ -92,6 +92,49 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+// Global Exception Handling & Structured Error Logging
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(
+            ex,
+            "[GlobalError] {Method} {Path} falhou (TraceId: {TraceId}): {Message}",
+            context.Request.Method,
+            context.Request.Path,
+            context.TraceIdentifier,
+            ex.Message);
+
+        if (!context.Response.HasStarted)
+        {
+            var statusCode = ex switch
+            {
+                UnauthorizedAccessException => StatusCodes.Status401Unauthorized,
+                KeyNotFoundException => StatusCodes.Status404NotFound,
+                InvalidOperationException or ArgumentException => StatusCodes.Status400BadRequest,
+                _ => StatusCodes.Status500InternalServerError
+            };
+
+            context.Response.StatusCode = statusCode;
+            context.Response.ContentType = "application/json";
+
+            await context.Response.WriteAsJsonAsync(new
+            {
+                message = statusCode == StatusCodes.Status500InternalServerError
+                    ? "Ocorreu um erro interno no servidor."
+                    : ex.Message,
+                detail = ex.Message,
+                status = statusCode,
+                traceId = context.TraceIdentifier
+            });
+        }
+    }
+});
+
 // Configure the HTTP request pipeline
 app.UseStaticFiles();
 app.UseCors("AllowAll");

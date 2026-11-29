@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { showErrorToast } from '../utils/toast'
 
 function resolveApiBaseUrl() {
   const fromEnv = String(import.meta.env.VITE_API_URL ?? '').trim().replace(/\/+$/, '')
@@ -14,10 +15,49 @@ interface RequestOptions {
   method?: string
   body?: unknown
   token?: string
+  silentError?: boolean
+}
+
+function parseApiErrorPayload(errorData: unknown, fallback: string): string {
+  if (!errorData || typeof errorData !== 'object') return fallback
+  const obj = errorData as Record<string, unknown>
+
+  // ASP.NET Core ValidationProblemDetails: { errors: { field: ["msg1", "msg2"] } }
+  if (obj.errors && typeof obj.errors === 'object' && !Array.isArray(obj.errors)) {
+    const messages: string[] = []
+    for (const [field, val] of Object.entries(obj.errors as Record<string, unknown>)) {
+      if (Array.isArray(val)) {
+        for (const item of val) {
+          if (typeof item === 'string' && item.trim()) {
+            const cleanField = field.replace(/^\$\./, '')
+            messages.push(cleanField && cleanField !== 'request' ? `${cleanField}: ${item}` : item)
+          }
+        }
+      } else if (typeof val === 'string' && val.trim()) {
+        messages.push(val)
+      }
+    }
+    if (messages.length > 0) {
+      return messages.slice(0, 2).join(' | ')
+    }
+  }
+
+  if (typeof obj.message === 'string' && obj.message.trim()) {
+    if (typeof obj.detail === 'string' && obj.detail.trim() && obj.detail !== obj.message) {
+      return `${obj.message.trim()} (${obj.detail.trim()})`
+    }
+    return obj.message.trim()
+  }
+  if (typeof obj.detail === 'string' && obj.detail.trim()) return obj.detail.trim()
+  if (typeof obj.title === 'string' && obj.title.trim()) return obj.title.trim()
+
+  return fallback
 }
 
 async function apiRequest<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, token } = options
+  const { method = 'GET', body, token, silentError = false } = options
+  const upperMethod = method.toUpperCase()
+  const isMutation = upperMethod !== 'GET' && upperMethod !== 'HEAD'
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -28,24 +68,55 @@ async function apiRequest<T>(endpoint: string, options: RequestOptions = {}): Pr
   }
 
   const config: RequestInit = {
-    method,
+    method: upperMethod,
     headers,
   }
 
-  if (body) {
+  if (body !== undefined) {
     config.body = JSON.stringify(body)
   }
 
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, config)
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}${endpoint}`, config)
+  } catch (networkErr) {
+    const msg = 'Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.'
+    console.error('[NextStep API Network Error]', { method: upperMethod, endpoint, error: networkErr })
+    if (!silentError && isMutation) {
+      showErrorToast(msg, 'Ocorreu um erro')
+    }
+    throw new Error(msg)
+  }
 
   if (!response.ok) {
-    let errorMessage = `API error: ${response.status} ${response.statusText}`
+    let errorMessage = `Erro HTTP ${response.status}${response.statusText ? ` (${response.statusText})` : ''}`
+    let rawPayload: unknown = null
     try {
-      const errorData = await response.json()
-      if (errorData?.message) errorMessage = errorData.message
+      rawPayload = await response.json()
+      errorMessage = parseApiErrorPayload(rawPayload, errorMessage)
     } catch {
-      // ignore json parse error
+      try {
+        const text = await response.text()
+        if (text && text.trim().length > 0 && text.trim().length < 240) {
+          errorMessage = text.trim()
+        }
+      } catch {
+        // ignore body read error
+      }
     }
+
+    console.error('[NextStep API Error]', {
+      method: upperMethod,
+      endpoint,
+      status: response.status,
+      message: errorMessage,
+      payload: rawPayload,
+    })
+
+    if (!silentError && isMutation) {
+      showErrorToast(errorMessage, 'Ocorreu um erro')
+    }
+
     throw new Error(errorMessage)
   }
 
