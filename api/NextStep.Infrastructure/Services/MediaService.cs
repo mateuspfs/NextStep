@@ -12,15 +12,11 @@ public class MediaService : IMediaService
 {
     private readonly IConfiguration _configuration;
     private readonly ILogger<MediaService> _logger;
-    private readonly string _webRootPath;
 
-    public MediaService(IConfiguration configuration, ILogger<MediaService> logger, string? webRootPath = null)
+    public MediaService(IConfiguration configuration, ILogger<MediaService> logger)
     {
         _configuration = configuration;
         _logger = logger;
-        _webRootPath = string.IsNullOrWhiteSpace(webRootPath)
-            ? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot")
-            : webRootPath;
     }
 
     public async Task<string> UploadImageAsync(
@@ -100,7 +96,7 @@ public class MediaService : IMediaService
             _logger.LogWarning(ex, "Falha ao enviar imagem para o S3 ({BucketName}). Utilizando armazenamento local como fallback...", bucketName);
 
             // Local disk fallback usando os bytes já em memória (evita ObjectDisposedException no ReferenceReadStream)
-            var webRoot = _webRootPath;
+            var webRoot = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
             var targetDir = Path.Combine(webRoot, "uploads", "images", datePrefix.Replace('/', Path.DirectorySeparatorChar));
             Directory.CreateDirectory(targetDir);
 

@@ -6,7 +6,6 @@ namespace NextStep.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize]
 public class UploadsController : ControllerBase
 {
     private readonly IMediaService _mediaService;
@@ -48,18 +47,19 @@ public class UploadsController : ControllerBase
             "image/jpg",
             "image/png",
             "image/webp",
-            "image/gif"
+            "image/gif",
+            "image/svg+xml"
         };
 
         var allowedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            ".jpg", ".jpeg", ".png", ".webp", ".gif"
+            ".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"
         };
 
         var extension = Path.GetExtension(targetFile.FileName).ToLowerInvariant();
-        if (!allowedExtensions.Contains(extension) || !allowedMimeTypes.Contains(targetFile.ContentType))
+        if (!allowedExtensions.Contains(extension) && !allowedMimeTypes.Contains(targetFile.ContentType))
         {
-            return BadRequest(new { message = "Tipo de arquivo inválido. Formatos permitidos: JPG, PNG, WEBP, GIF." });
+            return BadRequest(new { message = "Tipo de arquivo inválido. Formatos permitidos: JPG, PNG, WEBP, GIF, SVG." });
         }
 
         try
