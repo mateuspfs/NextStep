@@ -9,6 +9,15 @@ interface TopicMediaPreviewProps {
   thumbnailClassName?: string
 }
 
+const CLAMP_CLASSES: Record<number, string> = {
+  1: 'line-clamp-1',
+  2: 'line-clamp-2',
+  3: 'line-clamp-3',
+  4: 'line-clamp-4',
+  5: 'line-clamp-5',
+  6: 'line-clamp-6',
+}
+
 export default function TopicMediaPreview({
   content,
   clampLines = 2,
@@ -17,6 +26,7 @@ export default function TopicMediaPreview({
 }: TopicMediaPreviewProps) {
   const [fullscreenUrl, setFullscreenUrl] = useState<string | null>(null)
   const media = extractTopicMedia(content)
+  const clampClass = clampLines ? CLAMP_CLASSES[clampLines] || 'line-clamp-2' : ''
 
   return (
     <>
@@ -53,7 +63,7 @@ export default function TopicMediaPreview({
         )}
 
         {/* Texto limpo e legível do tópico */}
-        <p className={`text-sm text-slate-600 leading-relaxed ${clampLines ? `line-clamp-${clampLines}` : ''}`}>
+        <p className={`text-sm text-slate-600 leading-relaxed ${clampClass}`}>
           {media.cleanText || (media.firstImageUrl ? 'Tópico com imagem ilustrativa.' : '')}
         </p>
       </div>

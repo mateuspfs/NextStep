@@ -1,3 +1,5 @@
+import { resolveMediaUrl } from '../services/api'
+
 export interface TopicMediaInfo {
   firstImageUrl: string | null
   cleanText: string
@@ -47,10 +49,12 @@ export function extractTopicMedia(content: string = ''): TopicMediaInfo {
     .replace(/\s+/g, ' ')
     .trim()
 
+  const resolvedFirstImageUrl = firstImageUrl ? (resolveMediaUrl(firstImageUrl) || firstImageUrl) : null
+
   return {
-    firstImageUrl,
+    firstImageUrl: resolvedFirstImageUrl,
     cleanText,
-    hasImage: Boolean(firstImageUrl),
+    hasImage: Boolean(resolvedFirstImageUrl),
     startsWithImage,
   }
 }

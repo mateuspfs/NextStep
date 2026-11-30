@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate, Link, useLocation } from 'react-router-dom'
-import { Search, HelpCircle, Zap, Bell, Settings, LogOut, X } from 'lucide-react'
+import { Search, HelpCircle, Zap, Bell, Settings, LogOut, X, Menu } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useUser } from '../contexts/UserContext'
 import { processesApi, quizzesApi, forumApi, resolveMediaUrl } from '../services/api'
@@ -51,9 +51,10 @@ const defaultNotifications: NotificationItem[] = [
 
 interface HeaderProps {
   onOpenPasswordReset?: () => void
+  onOpenMobileMenu?: () => void
 }
 
-export default function Header({ onOpenPasswordReset }: HeaderProps) {
+export default function Header({ onOpenPasswordReset, onOpenMobileMenu }: HeaderProps) {
   const [searchQuery, setSearchQuery] = useState('')
   const [showSearchDropdown, setShowSearchDropdown] = useState(false)
   const [searchItems, setSearchItems] = useState<SearchItem[]>([])
@@ -241,21 +242,31 @@ export default function Header({ onOpenPasswordReset }: HeaderProps) {
   }
 
   return (
-    <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-6 relative z-30">
+    <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6 relative z-30 shrink-0">
+      {/* Mobile Menu Button */}
+      <button
+        type="button"
+        onClick={onOpenMobileMenu}
+        className="lg:hidden p-2 -ml-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg shrink-0"
+        aria-label="Abrir menu de navegação"
+      >
+        <Menu className="w-5 h-5" />
+      </button>
+
       {/* Global Search */}
-      <div className="flex-1 max-w-md" ref={searchRef}>
+      <div className="flex-1 min-w-0 max-w-md" ref={searchRef}>
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
           <input
             type="text"
-            placeholder="Busque processos, atividades, erros conhecidos ou dúvidas..."
+            placeholder="Buscar..."
             value={searchQuery}
             onFocus={() => setShowSearchDropdown(true)}
             onChange={(e) => {
               setSearchQuery(e.target.value)
               setShowSearchDropdown(true)
             }}
-            className="w-full pl-10 pr-4 py-2 bg-slate-100 border border-transparent rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:bg-white transition-colors"
+            className="w-full pl-9 pr-3 py-2 bg-slate-100 border border-transparent rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:bg-white transition-colors"
           />
 
           {/* Search Results Dropdown */}
@@ -294,28 +305,31 @@ export default function Header({ onOpenPasswordReset }: HeaderProps) {
       </div>
 
       {/* Help Menu (Navbar Superior) */}
-      <div className="flex items-center gap-1 mx-4">
+      <div className="flex items-center shrink-0">
         <button
           type="button"
           onClick={() => setStaticModalTab('help')}
-          className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-100 rounded-lg transition-colors flex items-center gap-1.5"
+          title="Central de Ajuda"
+          className="p-2 md:px-3 md:py-1.5 text-xs font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-100 rounded-lg transition-colors flex items-center gap-1.5"
         >
           <HelpCircle className="w-4 h-4 text-blue-600" />
-          <span>Ajuda</span>
+          <span className="hidden md:inline">Ajuda</span>
         </button>
       </div>
 
       {/* Right section */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
         {/* XP Display -> Only for non-admin users */}
         {!isAdmin && stats && (
           <button
             onClick={() => navigate('/nexp')}
             title="Ir para Loja e Gamificação NexP"
-            className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors"
+            className="flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-1.5 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors"
           >
-            <Zap className="w-4 h-4 text-blue-600" />
-            <span className="text-sm font-semibold text-blue-600">{stats.totalXp} NexP</span>
+            <Zap className="w-4 h-4 text-blue-600 shrink-0" />
+            <span className="text-xs sm:text-sm font-semibold text-blue-600 whitespace-nowrap">
+              {stats.totalXp} <span className="hidden sm:inline">NexP</span>
+            </span>
           </button>
         )}
 
@@ -334,7 +348,7 @@ export default function Header({ onOpenPasswordReset }: HeaderProps) {
           </button>
 
           {showNotifications && (
-            <div className="absolute right-0 top-11 w-80 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden z-50">
+            <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-16 sm:top-11 sm:w-80 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden z-50">
               <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-slate-50">
                 <span className="text-sm font-bold text-slate-900">Notificações</span>
                 {unreadCount > 0 && (
@@ -408,10 +422,11 @@ export default function Header({ onOpenPasswordReset }: HeaderProps) {
         {isAdmin && (
           <Link
             to={isAdminPanel ? '/' : '/admin'}
-            className="flex items-center gap-2 px-3 py-1.5 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors"
+            title={isAdminPanel ? 'Voltar ao Painel' : 'Painel Admin'}
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-blue-600 text-white rounded-lg text-xs sm:text-sm font-medium hover:bg-blue-700 transition-colors"
           >
-            <Settings className="w-4 h-4" />
-            {isAdminPanel ? 'Voltar ao Painel' : 'Painel Admin'}
+            <Settings className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">{isAdminPanel ? 'Voltar ao Painel' : 'Painel Admin'}</span>
           </Link>
         )}
 
@@ -419,7 +434,7 @@ export default function Header({ onOpenPasswordReset }: HeaderProps) {
         <button
           onClick={() => navigate('/profile')}
           title="Preferências e Perfil"
-          className="p-2 text-slate-400 hover:text-slate-600 transition-colors rounded-lg hover:bg-slate-100"
+          className="hidden sm:inline-flex p-2 text-slate-400 hover:text-slate-600 transition-colors rounded-lg hover:bg-slate-100"
         >
           <Settings className="w-5 h-5" />
         </button>

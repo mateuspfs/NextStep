@@ -211,7 +211,7 @@ export default function Profile() {
           </div>
 
           {!isAdmin && (
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 min-w-[240px] border border-white/10">
+            <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 w-full md:w-auto md:min-w-[240px] border border-white/10">
               <div className="flex items-center justify-between text-xs text-slate-200 mb-1.5">
                 <span>Experiência Total</span>
                 <span className="font-bold text-amber-300">{stats?.totalXp || 0} XP</span>

@@ -9,6 +9,7 @@ import Button from './ui/Button'
 
 export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const { user, token, updateCurrentUser } = useAuth()
   const isAdmin = user?.role === 'Admin'
   const navigate = useNavigate()
@@ -69,13 +70,21 @@ export default function Layout() {
   }
 
   return (
-    <div className="flex h-screen bg-slate-50">
-      <Sidebar isOpen={sidebarOpen} onToggle={() => setSidebarOpen(!sidebarOpen)} />
-      <div className="flex-1 flex flex-col overflow-hidden">
-        <Header onOpenPasswordReset={() => setShowChangePwdModal(true)} />
+    <div className="flex h-screen h-[100dvh] bg-slate-50 overflow-x-hidden">
+      <Sidebar
+        isOpen={sidebarOpen}
+        onToggle={() => setSidebarOpen(!sidebarOpen)}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+      />
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+        <Header
+          onOpenPasswordReset={() => setShowChangePwdModal(true)}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+        />
         {!isAdmin && user?.mustChangePassword && (
-          <div className="bg-amber-50 border-b border-amber-200 px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-amber-900 text-sm">
+          <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-amber-900 text-xs sm:text-sm">
               <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
               <span>
                 <strong>Pendência de Segurança:</strong> Você está utilizando uma senha temporária gerada pela Administração. Redefina sua senha agora por uma senha pessoal exclusiva.
@@ -95,7 +104,7 @@ export default function Layout() {
             </div>
           </div>
         )}
-        <main className="flex-1 overflow-y-auto p-6">
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6">
           <Outlet />
         </main>
       </div>

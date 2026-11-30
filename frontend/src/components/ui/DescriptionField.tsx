@@ -28,14 +28,15 @@ interface DescriptionFieldProps {
   helperText?: string
 }
 
-function buildImageFigure(url: string, alt: string): string {
+function buildImageFigure(url: string, alt: string, width = '100%'): string {
   const safeSrc = resolveMediaUrl(url) || url
   const safeAlt = (alt || 'Imagem').replace(/"/g, '&quot;')
-  return `<figure class="nextstep-img-block my-2.5 p-1 bg-slate-50 border border-slate-200 rounded-lg inline-block max-w-full text-center relative select-none" contenteditable="false" data-url="${url}"><img src="${safeSrc}" alt="${safeAlt}" class="max-h-64 max-w-full rounded-md object-contain mx-auto shadow-xs cursor-pointer hover:opacity-95" /><div class="mt-1 flex items-center justify-center gap-2"><button type="button" class="remove-img-btn text-[11px] text-red-600 hover:text-red-800 font-medium px-2 py-0.5 rounded hover:bg-red-50 transition-colors">Remover Imagem</button></div></figure><p><br></p>`
+  const safeWidth = width && /^\d+(\.\d+)?(%|px)$/.test(width.trim()) ? width.trim() : '100%'
+  return `<figure class="nextstep-img-block my-3 p-2 bg-slate-50 border border-slate-200 rounded-lg block max-w-full text-center relative select-none cursor-grab active:cursor-grabbing" contenteditable="false" draggable="true" data-url="${url}" data-width="${safeWidth}" style="width: ${safeWidth}; max-width: 100%;"><img src="${safeSrc}" alt="${safeAlt}" draggable="false" class="w-full h-auto rounded-md object-contain mx-auto shadow-xs cursor-zoom-in hover:opacity-95" style="width: 100%; height: auto;" /><div class="nextstep-img-controls mt-2 pt-1.5 border-t border-slate-200/80 flex flex-wrap items-center justify-center gap-1 text-[11px]"><span class="text-slate-400 mr-1 font-medium select-none" title="Arraste a imagem para mover entre o texto">Mover:</span><button type="button" class="move-up-img-btn px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700 hover:bg-blue-50 hover:text-blue-700 font-medium" title="Mover imagem para cima">↑</button><button type="button" class="move-down-img-btn px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700 hover:bg-blue-50 hover:text-blue-700 font-medium" title="Mover imagem para baixo">↓</button><span class="text-slate-300 mx-0.5">|</span><span class="text-slate-400 mr-0.5 font-medium">Tam:</span><button type="button" data-size="25%" class="resize-img-btn px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700 hover:bg-blue-50 hover:text-blue-700 font-medium">25%</button><button type="button" data-size="50%" class="resize-img-btn px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700 hover:bg-blue-50 hover:text-blue-700 font-medium">50%</button><button type="button" data-size="75%" class="resize-img-btn px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700 hover:bg-blue-50 hover:text-blue-700 font-medium">75%</button><button type="button" data-size="100%" class="resize-img-btn px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700 hover:bg-blue-50 hover:text-blue-700 font-medium">100%</button><span class="text-slate-300 mx-0.5">|</span><button type="button" class="remove-img-btn text-red-600 hover:text-red-800 font-medium px-2 py-0.5 rounded hover:bg-red-50 transition-colors">Remover</button></div><div class="nextstep-resize-handle absolute right-0 top-1/2 -translate-y-1/2 w-2.5 h-10 bg-blue-500/70 hover:bg-blue-600 rounded-l cursor-ew-resize" title="Arraste para redimensionar"></div></figure><p><br></p>`
 }
 
 /**
- * Converte Markdown legado, texto puro ou HTML salvo para HTML visual com blocos de imagem interativos.
+ * Converte Markdown legado, texto puro ou HTML salvo para HTML visual com blocos de imagem manipuláveis.
  */
 function convertToVisualHtml(raw: string): string {
   if (!raw) return ''
@@ -54,7 +55,7 @@ function convertToVisualHtml(raw: string): string {
   }
 
   // Re-encapsula <img> soltos (que foram limpos ao salvar) em <figure class="nextstep-img-block">
-  // e resolve URLs relativas (/uploads/...) para a origem da API
+  // preservando largura salva e resolvendo URLs relativas (/uploads/...)
   const temp = document.createElement('div')
   temp.innerHTML = html
   const imgs = Array.from(temp.querySelectorAll('img'))
@@ -64,8 +65,9 @@ function convertToVisualHtml(raw: string): string {
     img.setAttribute('src', resolvedSrc)
 
     if (!img.closest('figure.nextstep-img-block')) {
+      const savedWidth = img.style.width || img.getAttribute('data-width') || '100%'
       const wrapper = document.createElement('div')
-      wrapper.innerHTML = buildImageFigure(rawSrc, img.getAttribute('alt') || 'Imagem')
+      wrapper.innerHTML = buildImageFigure(rawSrc, img.getAttribute('alt') || 'Imagem', savedWidth)
       const figure = wrapper.firstElementChild
       if (figure) {
         img.replaceWith(figure)
@@ -77,7 +79,7 @@ function convertToVisualHtml(raw: string): string {
 }
 
 /**
- * Limpa o HTML para salvar no banco (mantendo tags <img>, <p>, <b>, <i>, <u>, <h3>, <ul>, <ol>, etc.)
+ * Limpa o HTML para salvar no banco (mantendo <img> com dimensões escolhidas, <p>, <b>, <i>, <u>, <h3>, <ul>, <ol>, etc.)
  */
 function cleanHtmlForSaving(rawHtml: string): string {
   if (!rawHtml) return ''
@@ -88,11 +90,10 @@ function cleanHtmlForSaving(rawHtml: string): string {
   // Remove scripts/iframes se existirem
   temp.querySelectorAll('script, iframe, object, embed').forEach((el) => el.remove())
 
-  // Remove botões de "Remover Imagem" que pertencem apenas à interface do editor
-  const removeButtons = temp.querySelectorAll('.remove-img-btn')
-  removeButtons.forEach((btn) => btn.parentElement?.remove())
+  // Remove controles auxiliares do editor
+  temp.querySelectorAll('.nextstep-img-controls, .nextstep-resize-handle, .remove-img-btn').forEach((el) => el.remove())
 
-  // Transforma cada <figure class="nextstep-img-block"> em uma imagem limpa
+  // Transforma cada <figure class="nextstep-img-block"> em uma <img> limpa preservando a largura escolhida
   const figures = temp.querySelectorAll('figure.nextstep-img-block')
   figures.forEach((fig) => {
     const img = fig.querySelector('img')
@@ -101,6 +102,10 @@ function cleanHtmlForSaving(rawHtml: string): string {
       if (originalUrl) {
         img.setAttribute('src', originalUrl)
       }
+      const chosenWidth = fig.getAttribute('data-width') || (fig as HTMLElement).style.width || '100%'
+      img.setAttribute('data-width', chosenWidth)
+      img.setAttribute('style', `width: ${chosenWidth}; max-width: 100%; height: auto;`)
+      img.removeAttribute('draggable')
       fig.replaceWith(img)
     }
   })
@@ -112,7 +117,7 @@ export default function DescriptionField({
   value,
   onChange,
   label,
-  placeholder = 'Escreva a descrição... Você pode colar imagens (Ctrl+V), arrastar arquivos ou clicar em Inserir Imagem.',
+  placeholder = 'Escreva a descrição... Cole prints (Ctrl+V), arraste imagens para mover entre o texto ou redimensione.',
   rows = 4,
   required = false,
   className = '',
@@ -127,6 +132,13 @@ export default function DescriptionField({
   const editorRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const isInternalChange = useRef(false)
+  const draggedFigureRef = useRef<HTMLElement | null>(null)
+  const resizingStateRef = useRef<{
+    figure: HTMLElement
+    startX: number
+    startWidthPx: number
+    containerWidthPx: number
+  } | null>(null)
 
   // Sincroniza o valor externo apenas quando não for alteração interna
   useEffect(() => {
@@ -146,6 +158,33 @@ export default function DescriptionField({
     const cleaned = cleanHtmlForSaving(currentHtml)
     onChange(cleaned)
   }, [onChange])
+
+  // Redimensionamento interativo por arrasto na alça lateral da imagem
+  useEffect(() => {
+    const handleMouseMove = (e: MouseEvent) => {
+      const state = resizingStateRef.current
+      if (!state) return
+      e.preventDefault()
+      const deltaX = e.clientX - state.startX
+      const nextPx = Math.max(80, Math.min(state.containerWidthPx, state.startWidthPx + deltaX))
+      const pct = Math.max(15, Math.min(100, Math.round((nextPx / state.containerWidthPx) * 100)))
+      state.figure.style.width = `${pct}%`
+      state.figure.setAttribute('data-width', `${pct}%`)
+    }
+
+    const handleMouseUp = () => {
+      if (!resizingStateRef.current) return
+      resizingStateRef.current = null
+      notifyChange()
+    }
+
+    window.addEventListener('mousemove', handleMouseMove)
+    window.addEventListener('mouseup', handleMouseUp)
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove)
+      window.removeEventListener('mouseup', handleMouseUp)
+    }
+  }, [notifyChange])
 
   // Insere um elemento HTML no local atual do cursor ou ao final
   const insertHtmlAtCursor = (html: string) => {
@@ -188,7 +227,7 @@ export default function DescriptionField({
     try {
       const result = await uploadsApi.uploadImage(file, token || undefined)
       const altText = file.name ? file.name.replace(/\.[^/.]+$/, '') : 'Imagem'
-      const imageBlock = buildImageFigure(result.url, altText)
+      const imageBlock = buildImageFigure(result.url, altText, '75%')
       insertHtmlAtCursor(imageBlock)
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Falha ao enviar imagem')
@@ -200,7 +239,7 @@ export default function DescriptionField({
     }
   }
 
-  // Intercepta colagem: faz upload se for imagem, ou cola como texto limpo para evitar HTML/estilos quebrados
+  // Intercepta colagem: faz upload se for imagem, ou cola como texto limpo
   const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
     const items = e.clipboardData?.items
     if (items) {
@@ -224,26 +263,141 @@ export default function DescriptionField({
     }
   }
 
-  // Suporte a arrastar e soltar imagem
+  // Início de arrasto de uma imagem já inserida no editor
+  const handleDragStart = (e: React.DragEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement
+    const figure = target.closest('figure.nextstep-img-block') as HTMLElement | null
+    if (figure && editorRef.current?.contains(figure)) {
+      draggedFigureRef.current = figure
+      e.dataTransfer.effectAllowed = 'move'
+      e.dataTransfer.setData('text/plain', 'nextstep-move-image')
+      figure.classList.add('opacity-50', 'ring-2', 'ring-blue-400')
+    }
+  }
+
+  const handleDragEnd = () => {
+    if (draggedFigureRef.current) {
+      draggedFigureRef.current.classList.remove('opacity-50', 'ring-2', 'ring-blue-400')
+      draggedFigureRef.current = null
+    }
+    setIsDragging(false)
+  }
+
+  // Suporte a arrastar e soltar: move imagem existente entre o texto OU faz upload de arquivo externo
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault()
     setIsDragging(false)
+
+    const editor = editorRef.current
+    const draggedFigure = draggedFigureRef.current
+
+    // Caso 1: Movendo uma imagem que já está dentro do editor
+    if (draggedFigure && editor) {
+      draggedFigure.classList.remove('opacity-50', 'ring-2', 'ring-blue-400')
+      draggedFigureRef.current = null
+
+      let range: Range | null = null
+      const docAny = document as unknown as {
+        caretRangeFromPoint?: (x: number, y: number) => Range | null
+        caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null
+      }
+      if (docAny.caretRangeFromPoint) {
+        range = docAny.caretRangeFromPoint(e.clientX, e.clientY)
+      } else if (docAny.caretPositionFromPoint) {
+        const pos = docAny.caretPositionFromPoint(e.clientX, e.clientY)
+        if (pos) {
+          range = document.createRange()
+          range.setStart(pos.offsetNode, pos.offset)
+          range.collapse(true)
+        }
+      }
+
+      if (range && editor.contains(range.commonAncestorContainer) && !draggedFigure.contains(range.commonAncestorContainer)) {
+        // Encontra o bloco filho direto do editor onde o usuário soltou
+        let node: Node | null = range.startContainer
+        while (node && node.parentNode && node.parentNode !== editor) {
+          node = node.parentNode
+        }
+        if (node && node.parentNode === editor && node !== draggedFigure) {
+          const rect = (node as HTMLElement).getBoundingClientRect?.()
+          if (rect && e.clientY > rect.top + rect.height / 2) {
+            editor.insertBefore(draggedFigure, node.nextSibling)
+          } else {
+            editor.insertBefore(draggedFigure, node)
+          }
+        } else {
+          editor.appendChild(draggedFigure)
+        }
+        notifyChange()
+      }
+      return
+    }
+
+    // Caso 2: Arrastando arquivo de imagem do computador
     const files = e.dataTransfer.files
     if (files && files.length > 0) {
       handleUploadFile(files[0])
     }
   }
 
-  // Cliques dentro do editor (remover imagem ou zoom)
-  const handleEditorClick = (e: React.MouseEvent<HTMLDivElement>) => {
+  // Inicia redimensionamento por arrasto na alça lateral
+  const handleEditorMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement
-
-    if (target.classList.contains('remove-img-btn')) {
+    if (target.classList.contains('nextstep-resize-handle') && editorRef.current) {
       e.preventDefault()
       e.stopPropagation()
-      const figure = target.closest('figure.nextstep-img-block')
-      if (figure) {
-        figure.remove()
+      const figure = target.closest('figure.nextstep-img-block') as HTMLElement | null
+      if (!figure) return
+      const containerWidth = editorRef.current.clientWidth - 28
+      resizingStateRef.current = {
+        figure,
+        startX: e.clientX,
+        startWidthPx: figure.getBoundingClientRect().width,
+        containerWidthPx: Math.max(200, containerWidth),
+      }
+    }
+  }
+
+  // Cliques dentro do editor (mover ↑/↓, redimensionar %, remover imagem ou zoom)
+  const handleEditorClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement
+    const figure = target.closest('figure.nextstep-img-block') as HTMLElement | null
+
+    if (target.classList.contains('remove-img-btn') && figure) {
+      e.preventDefault()
+      e.stopPropagation()
+      figure.remove()
+      notifyChange()
+      return
+    }
+
+    if (target.classList.contains('resize-img-btn') && figure) {
+      e.preventDefault()
+      e.stopPropagation()
+      const size = target.getAttribute('data-size') || '100%'
+      figure.style.width = size
+      figure.setAttribute('data-width', size)
+      notifyChange()
+      return
+    }
+
+    if (target.classList.contains('move-up-img-btn') && figure && figure.parentNode) {
+      e.preventDefault()
+      e.stopPropagation()
+      const prev = figure.previousElementSibling
+      if (prev) {
+        figure.parentNode.insertBefore(figure, prev)
+        notifyChange()
+      }
+      return
+    }
+
+    if (target.classList.contains('move-down-img-btn') && figure && figure.parentNode) {
+      e.preventDefault()
+      e.stopPropagation()
+      const next = figure.nextElementSibling
+      if (next) {
+        figure.parentNode.insertBefore(next, figure)
         notifyChange()
       }
       return
@@ -407,7 +561,7 @@ export default function DescriptionField({
           </div>
 
           <span className="text-[11px] text-slate-500 hidden sm:inline">
-            Cole prints (Ctrl+V) ou arraste imagens
+            Cole prints (Ctrl+V), arraste ou redimensione imagens
           </span>
         </div>
 
@@ -419,12 +573,15 @@ export default function DescriptionField({
           onInput={notifyChange}
           onBlur={notifyChange}
           onPaste={handlePaste}
+          onDragStart={handleDragStart}
+          onDragEnd={handleDragEnd}
           onDragOver={(e) => {
             e.preventDefault()
             setIsDragging(true)
           }}
           onDragLeave={() => setIsDragging(false)}
           onDrop={handleDrop}
+          onMouseDown={handleEditorMouseDown}
           onClick={handleEditorClick}
           style={minHeightStyle}
           data-placeholder={placeholder}

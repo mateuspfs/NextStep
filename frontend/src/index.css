@@ -8,9 +8,11 @@
   box-sizing: border-box;
 }
 
+html,
 body {
   font-family: 'Inter', system-ui, sans-serif;
   background-color: #f8fafc;
+  overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -26,6 +28,7 @@ body {
   left: 0 !important;
   width: 100vw !important;
   height: 100vh !important;
+  height: 100dvh !important;
   margin: 0 !important;
   margin-top: 0 !important;
   margin-bottom: 0 !important;

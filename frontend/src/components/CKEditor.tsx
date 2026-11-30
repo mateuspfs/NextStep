@@ -89,6 +89,26 @@ export default function CKEditor({ value, onChange, placeholder = 'Digite aqui..
           'blockQuote', 'insertTable', '|',
           'undo', 'redo',
         ],
+        image: {
+          resizeUnit: '%',
+          resizeOptions: [
+            { name: 'resizeImage:original', value: null, label: 'Original' },
+            { name: 'resizeImage:25', value: '25', label: '25%' },
+            { name: 'resizeImage:50', value: '50', label: '50%' },
+            { name: 'resizeImage:75', value: '75', label: '75%' },
+            { name: 'resizeImage:100', value: '100', label: '100%' },
+          ],
+          toolbar: [
+            'imageStyle:inline',
+            'imageStyle:block',
+            'imageStyle:side',
+            '|',
+            'resizeImage',
+            '|',
+            'toggleImageCaption',
+            'imageTextAlternative',
+          ],
+        },
         placeholder,
         language: 'pt-br',
       })

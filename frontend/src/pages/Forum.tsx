@@ -403,9 +403,9 @@ export default function Forum() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <p className="text-sm text-slate-500 uppercase tracking-wide mb-1">Colaboração Técnica</p>
-          <h1 className="text-3xl font-bold text-slate-900 flex items-center gap-2.5">
-            <MessageSquare className="w-8 h-8 text-blue-600" />
-            Fórum de Dúvidas & Incidentes
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 flex items-center gap-2.5">
+            <MessageSquare className="w-7 h-7 sm:w-8 sm:h-8 text-blue-600 shrink-0" />
+            <span>Fórum de Dúvidas & Incidentes</span>
           </h1>
           <p className="text-slate-600 mt-1">
             Tire dúvidas, compartilhe soluções validadas e colabore com toda a equipe em tempo real.
@@ -518,10 +518,10 @@ export default function Forum() {
                 <div
                   key={question.id}
                   onClick={() => handleOpenQuestion(question)}
-                  className="flex gap-4 p-4 bg-slate-50 rounded-xl hover:bg-slate-100/90 border border-transparent hover:border-blue-200 transition-all cursor-pointer group"
+                  className="flex flex-col sm:flex-row gap-3 sm:gap-4 p-3.5 sm:p-4 bg-slate-50 rounded-xl hover:bg-slate-100/90 border border-transparent hover:border-blue-200 transition-all cursor-pointer group"
                 >
                   {/* Votes column */}
-                  <div className="flex flex-col items-center justify-center min-w-[50px] p-1">
+                  <div className="flex sm:flex-col items-center sm:justify-center gap-2 sm:gap-0 sm:min-w-[50px] p-1">
                     <button
                       title={userVoted ? 'Remover voto' : 'Votar nesta dúvida'}
                       disabled={busyActionId === `vote-q-${question.id}`}
@@ -535,7 +535,7 @@ export default function Forum() {
                       <ChevronUp className="w-5 h-5" />
                     </button>
                     <span
-                      className={`text-sm font-bold mt-1 ${
+                      className={`text-sm font-bold sm:mt-1 ${
                         userVoted ? 'text-blue-600 font-extrabold' : 'text-slate-900'
                       }`}
                     >
@@ -704,15 +704,15 @@ export default function Forum() {
                         : 'bg-white border-slate-200'
                     }`}
                   >
-                    <div className="flex items-center justify-between mb-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                       <div className="flex items-center gap-2">
-                        <div className="w-7 h-7 bg-blue-600 text-white rounded-full flex items-center justify-center text-xs font-bold">
+                        <div className="w-7 h-7 bg-blue-600 text-white rounded-full flex items-center justify-center text-xs font-bold shrink-0">
                           {comment.author.charAt(0).toUpperCase()}
                         </div>
                         <span className="text-sm font-semibold text-slate-900">{comment.author}</span>
                         <span className="text-xs text-slate-400">• {comment.time}</span>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           disabled={busyActionId === `vote-c-${comment.id}`}
                           onClick={() => handleVoteComment(comment.id)}
@@ -746,7 +746,7 @@ export default function Forum() {
                         </button>
                       </div>
                     </div>
-                    <div className="pl-9">
+                    <div className="sm:pl-9">
                       <DescriptionRenderer content={comment.content} />
                     </div>
                   </div>

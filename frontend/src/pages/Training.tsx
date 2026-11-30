@@ -284,13 +284,13 @@ export default function Training() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-start justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
         <div>
           <p className="text-sm text-slate-500 uppercase tracking-wide mb-1">Central de Aprendizado</p>
-          <h1 className="text-3xl font-bold text-slate-900">Atividades e Treinamentos</h1>
-          <p className="text-slate-600 mt-1">Aprimore suas competências, realize quizzes interativos e ganhe pontos de experiência.</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">Atividades e Treinamentos</h1>
+          <p className="text-sm sm:text-base text-slate-600 mt-1">Aprimore suas competências, realize quizzes interativos e ganhe pontos de experiência.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <div className="flex -space-x-2">
             <div className="w-8 h-8 bg-blue-500 rounded-full border-2 border-white flex items-center justify-center text-white text-xs font-bold">AS</div>
             <div className="w-8 h-8 bg-green-500 rounded-full border-2 border-white flex items-center justify-center text-white text-xs font-bold">CM</div>
@@ -491,7 +491,7 @@ export default function Training() {
                     onClick={() => handleOpenQuizPlayer(quiz)}
                     className="p-4 hover:shadow-md hover:border-blue-300 transition-all cursor-pointer group border-l-4 border-l-blue-600"
                   >
-                    <div className="flex items-center justify-between gap-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="flex items-center gap-3.5 min-w-0">
                         <div className="w-12 h-12 bg-blue-50 rounded-xl flex items-center justify-center text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition-colors shrink-0">
                           <HelpCircle className="w-6 h-6" />

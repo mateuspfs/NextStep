@@ -67,7 +67,7 @@ export default function DescriptionRenderer({
     return (
       <>
         <div
-          className={`prose prose-sm max-w-none text-slate-700 leading-relaxed [&_img]:rounded-lg [&_img]:shadow-xs [&_img]:max-h-96 [&_img]:object-contain [&_img]:cursor-zoom-in [&_img]:my-3 hover:[&_img]:opacity-95 ${clampClass} ${className}`}
+          className={`prose prose-sm max-w-none text-slate-700 leading-relaxed [&_img]:rounded-lg [&_img]:shadow-xs [&_img]:max-w-full [&_img]:h-auto [&_img]:object-contain [&_img]:cursor-zoom-in [&_img]:my-3 hover:[&_img]:opacity-95 ${clampClass} ${className}`}
           dangerouslySetInnerHTML={{ __html: safeHtml }}
           onClick={(e) => {
             const target = e.target as HTMLElement
