@@ -177,8 +177,8 @@ export default function DescriptionField({
   }
 
   const handleUploadFile = async (file: File) => {
-    if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
-      setUploadError('Apenas imagens JPG, PNG, WEBP ou GIF são permitidas.')
+    if (!file.type.startsWith('image/')) {
+      setUploadError('Apenas arquivos de imagem são permitidos.')
       return
     }
 
@@ -287,7 +287,7 @@ export default function DescriptionField({
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
+              accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0]

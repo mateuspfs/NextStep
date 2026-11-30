@@ -51,11 +51,7 @@ builder.Services.AddScoped<IRankService, RankService>();
 builder.Services.AddScoped<IUserStatsService, UserStatsService>();
 builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddScoped<IContentService, ContentService>();
-var webRootPath = builder.Environment.WebRootPath ?? Path.Combine(builder.Environment.ContentRootPath, "wwwroot");
-builder.Services.AddScoped<IMediaService>(sp => new MediaService(
-    sp.GetRequiredService<IConfiguration>(),
-    sp.GetRequiredService<ILogger<MediaService>>(),
-    webRootPath));
+builder.Services.AddScoped<IMediaService, MediaService>();
 builder.Services.AddHttpClient<IGeminiAiService, GeminiAiService>();
 
 // Scheduled Background Workers
@@ -140,8 +136,8 @@ app.Use(async (context, next) =>
 });
 
 // Configure the HTTP request pipeline
-app.UseCors("AllowAll");
 app.UseStaticFiles();
+app.UseCors("AllowAll");
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();

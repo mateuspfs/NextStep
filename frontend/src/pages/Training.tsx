@@ -37,8 +37,8 @@ export default function Training() {
   const { user, token } = useAuth()
   const { badges, refreshAll, isLoading: userLoading } = useUser()
   const [activeTab, setActiveTab] = useState('Todos')
-  const [knowledgeBase, setKnowledgeBase] = useState('PolÃ­tica de Privacidade 2024')
-  const [activityType, setActivityType] = useState('MÃºltipla Escolha (Quiz)')
+  const [knowledgeBase, setKnowledgeBase] = useState('Política de Privacidade 2024')
+  const [activityType, setActivityType] = useState('Múltipla Escolha (Quiz)')
   const [isGenerating, setIsGenerating] = useState(false)
 
   const isAdmin = user?.role === 'Admin'
@@ -46,12 +46,12 @@ export default function Training() {
   const [kbSources, setKbSources] = useState<
     { id: string; title: string; typeTag: string; categoryTag: string }[]
   >([
-    { id: 'kb-1', title: 'PolÃ­tica de Privacidade 2024', typeTag: 'Processo', categoryTag: 'SeguranÃ§a' },
+    { id: 'kb-1', title: 'Política de Privacidade 2024', typeTag: 'Processo', categoryTag: 'Segurança' },
     { id: 'kb-2', title: 'Guia de Estilo Editorial', typeTag: 'Artigo', categoryTag: 'Editorial' },
     { id: 'kb-3', title: 'Processos Internos e LGPD', typeTag: 'Processo', categoryTag: 'Compliance' },
-    { id: 'kb-4', title: 'ResoluÃ§Ã£o de Erros de APIs', typeTag: 'Estudo de Caso', categoryTag: 'Tecnologia' },
+    { id: 'kb-4', title: 'Resolução de Erros de APIs', typeTag: 'Estudo de Caso', categoryTag: 'Tecnologia' },
   ])
-  const [technicalLevel, setTechnicalLevel] = useState<'Iniciante' | 'IntermediÃ¡rio' | 'AvanÃ§ado'>('IntermediÃ¡rio')
+  const [technicalLevel, setTechnicalLevel] = useState<'Iniciante' | 'Intermediário' | 'Avançado'>('Intermediário')
   const [customXp, setCustomXp] = useState(50)
 
   // Manual Activity / Multi-Question Quiz Creation Modal (Admin)
@@ -164,7 +164,7 @@ export default function Training() {
     if (!isAdmin || isGenerating) return
     setIsGenerating(true)
 
-    const lvlNum = technicalLevel === 'Iniciante' ? 0 : technicalLevel === 'IntermediÃ¡rio' ? 1 : 2
+    const lvlNum = technicalLevel === 'Iniciante' ? 0 : technicalLevel === 'Intermediário' ? 1 : 2
     const kbMeta = kbSources.find((k) => k.title === knowledgeBase)
 
     try {
@@ -183,17 +183,17 @@ export default function Training() {
       const usedGemini = 'usedGemini' in response ? response.usedGemini : false
       await loadQuizzes()
       showToast(
-        usedGemini ? 'Atividade gerada com Gemini IA!' : 'Atividade gerada com modelo padrÃ£o!',
+        usedGemini ? 'Atividade gerada com Gemini IA!' : 'Atividade gerada com modelo padrão!',
         {
           type: 'success',
-          subtitle: `"${createdQuiz.title}" foi salva e aberta para revisÃ£o.`,
+          subtitle: `"${createdQuiz.title}" foi salva e aberta para revisão.`,
         }
       )
       handleOpenQuizPlayer(createdQuiz)
     } catch (err) {
       showToast('Erro ao gerar atividade com IA.', {
         type: 'error',
-        subtitle: err instanceof Error ? err.message : 'Verifique a conexÃ£o com o servidor.',
+        subtitle: err instanceof Error ? err.message : 'Verifique a conexão com o servidor.',
       })
     } finally {
       setIsGenerating(false)
@@ -225,9 +225,9 @@ export default function Training() {
       )
       setQuizResult(res)
       if (!isAdmin && res.xpEarned > 0) {
-        showToast(`Atividade concluÃ­da (${res.scorePercentage}% de acerto)!`, {
+        showToast(`Atividade concluída (${res.scorePercentage}% de acerto)!`, {
           type: 'success',
-          subtitle: `+${res.xpEarned} NexPoints enviados para aprovaÃ§Ã£o do Administrador.`,
+          subtitle: `+${res.xpEarned} NexPoints enviados para aprovação do Administrador.`,
         })
       } else {
         showToast(`Atividade finalizada: ${res.scorePercentage}% de acerto`, { type: 'info' })
@@ -288,7 +288,7 @@ export default function Training() {
         <div>
           <p className="text-sm text-slate-500 uppercase tracking-wide mb-1">Central de Aprendizado</p>
           <h1 className="text-3xl font-bold text-slate-900">Atividades e Treinamentos</h1>
-          <p className="text-slate-600 mt-1">Aprimore suas competÃªncias, realize quizzes interativos e ganhe pontos de experiÃªncia.</p>
+          <p className="text-slate-600 mt-1">Aprimore suas competências, realize quizzes interativos e ganhe pontos de experiência.</p>
         </div>
         <div className="flex items-center gap-2">
           <div className="flex -space-x-2">
@@ -324,7 +324,7 @@ export default function Training() {
                   </label>
                   {selectedKbMeta && (
                     <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
-                      {selectedKbMeta.typeTag} â€¢ {selectedKbMeta.categoryTag}
+                      {selectedKbMeta.typeTag} • {selectedKbMeta.categoryTag}
                     </span>
                   )}
                 </div>
@@ -355,7 +355,7 @@ export default function Training() {
                     onChange={(e) => setActivityType(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:bg-white"
                   >
-                    <option>MÃºltipla Escolha (Quiz)</option>
+                    <option>Múltipla Escolha (Quiz)</option>
                     <option>Perguntas Abertas</option>
                     <option>Arrastar e Soltar</option>
                     <option>Preencher Lacunas</option>
@@ -364,15 +364,15 @@ export default function Training() {
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">NÃ­vel TÃ©cnico</label>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Nível Técnico</label>
                     <select
                       value={technicalLevel}
                       onChange={(e) => setTechnicalLevel(e.target.value as typeof technicalLevel)}
                       className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                     >
                       <option value="Iniciante">Iniciante</option>
-                      <option value="IntermediÃ¡rio">IntermediÃ¡rio</option>
-                      <option value="AvanÃ§ado">AvanÃ§ado</option>
+                      <option value="Intermediário">Intermediário</option>
+                      <option value="Avançado">Avançado</option>
                     </select>
                   </div>
                   <div>
@@ -417,17 +417,17 @@ export default function Training() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
               <div>
                 <h3 className="text-lg font-semibold text-slate-900">
-                  {isAdmin ? 'Todas as Atividades Cadastradas (Ordem AlfabÃ©tica)' : 'Atividades Vinculadas'}
+                  {isAdmin ? 'Todas as Atividades Cadastradas (Ordem Alfabética)' : 'Atividades Vinculadas'}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Container com rolagem interna â€¢ Filtre por categoria, tipo ou nÃ­vel tÃ©cnico
+                  Container com rolagem interna • Filtre por categoria, tipo ou nível técnico
                 </p>
               </div>
               <div className="flex bg-slate-100 rounded-lg p-1">
                 {[
-                  { id: 'Todos', label: 'Todos NÃ­veis' },
+                  { id: 'Todos', label: 'Todos Níveis' },
                   { id: 'Quizzes', label: 'Iniciante' },
-                  { id: 'Abertas', label: 'IntermediÃ¡rio/AvanÃ§ado' }
+                  { id: 'Abertas', label: 'Intermediário/Avançado' }
                 ].map((tab) => (
                   <button
                     key={tab.id}
@@ -448,7 +448,7 @@ export default function Training() {
                 type="text"
                 value={activitySearch}
                 onChange={(e) => setActivitySearch(e.target.value)}
-                placeholder="Pesquisar atividade pelo tÃ­tulo ou descriÃ§Ã£o..."
+                placeholder="Pesquisar atividade pelo título ou descrição..."
                 className="flex-1 px-3 py-2 text-xs border border-slate-200 rounded-lg"
               />
               <select
@@ -469,7 +469,7 @@ export default function Training() {
                 className="px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
               >
                 <option value="Todos">Todos os Tipos</option>
-                <option value="MÃºltipla Escolha">MÃºltipla Escolha</option>
+                <option value="Múltipla Escolha">Múltipla Escolha</option>
                 <option value="Dissertativa">Dissertativa</option>
                 <option value="Arrastar e Soltar">Arrastar e Soltar</option>
                 <option value="Preencher Lacunas">Preencher Lacunas</option>
@@ -506,11 +506,11 @@ export default function Training() {
                               {quiz.modality}
                             </span>
                             {quiz.userCompleted && (
-                              <Badge variant="success">ConcluÃ­do ({quiz.userScore}%)</Badge>
+                              <Badge variant="success">Concluído ({quiz.userScore}%)</Badge>
                             )}
                           </div>
                           <p className="text-xs text-slate-500 mt-1">
-                            {quiz.questionsCount} questÃµes â€¢ +{quiz.xpAmount} NexP â€¢ NÃ­vel {quiz.levelLabel} â€¢ Base:{' '}
+                            {quiz.questionsCount} questões • +{quiz.xpAmount} NexP • Nível {quiz.levelLabel} • Base:{' '}
                             <strong>{quiz.sourceTitle}</strong>
                           </p>
                         </div>
@@ -534,12 +534,12 @@ export default function Training() {
 
         {/* Right column - 1/3 width */}
         <div className="space-y-6">
-          {/* Global Ranking (Top 20 + PÃ³dio + Modal Ver Mais) */}
+          {/* Global Ranking (Top 20 + Pódio + Modal Ver Mais) */}
           <Card className="p-6">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-lg font-semibold text-slate-900">Ranking Geral (Top 20)</h3>
-                <p className="text-xs text-slate-500">Destaque no pÃ³dio corporativo</p>
+                <p className="text-xs text-slate-500">Destaque no pódio corporativo</p>
               </div>
               <button
                 type="button"
@@ -579,7 +579,7 @@ export default function Training() {
                       { name: 'Ana Silva', pts: 1250, pos: 1 },
                       { name: 'Carlos Mendes', pts: 980, pos: 2 },
                       { name: 'Rodrigo Alencar', pts: 840, pos: 3 },
-                      { name: user?.fullName || 'VocÃª', pts: 520, pos: 4 },
+                      { name: user?.fullName || 'Você', pts: 520, pos: 4 },
                     ].map((entry) => (
                       <div key={entry.pos} className="flex items-center gap-3 p-2 rounded-lg hover:bg-slate-50">
                         <span className={`text-sm font-bold w-6 ${entry.pos === 1 ? 'text-amber-500' : 'text-slate-500'}`}>
@@ -597,7 +597,7 @@ export default function Training() {
             )}
           </Card>
 
-          {/* Recent Achievements (Apenas UsuÃ¡rio Comum â€” Admin nÃ£o possui badges pessoais) */}
+          {/* Recent Achievements (Apenas Usuário Comum — Admin não possui badges pessoais) */}
           {!isAdmin && (
           <Card className="p-6">
             <div className="flex items-center justify-between mb-4">
@@ -646,7 +646,7 @@ export default function Training() {
         </div>
       </div>
 
-      {/* Modal: Criar Quiz / Atividade Manualmente com MÃºltiplas QuestÃµes (Admin) */}
+      {/* Modal: Criar Quiz / Atividade Manualmente com Múltiplas Questões (Admin) */}
       {showManualModal && isAdmin && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <Card className="w-full max-w-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
@@ -654,7 +654,7 @@ export default function Training() {
               <div>
                 <h3 className="text-lg font-bold text-slate-900">Criar Novo Quiz Manualmente</h3>
                 <p className="text-xs text-slate-500">
-                  Cadastre mÃºltiplas perguntas e marque a alternativa correta para cada questÃ£o
+                  Cadastre múltiplas perguntas e marque a alternativa correta para cada questão
                 </p>
               </div>
               <button onClick={() => setShowManualModal(false)} className="text-slate-400 hover:text-slate-700 text-lg">
@@ -664,13 +664,13 @@ export default function Training() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault()
-                const lvlNum = technicalLevel === 'Iniciante' ? 0 : technicalLevel === 'IntermediÃ¡rio' ? 1 : 2
+                const lvlNum = technicalLevel === 'Iniciante' ? 0 : technicalLevel === 'Intermediário' ? 1 : 2
                 const kbMeta = kbSources.find((k) => k.title === knowledgeBase)
                 try {
                   const created = await quizzesApi.create(
                     {
                       title: manualTitle.trim() || `Quiz: ${knowledgeBase}`,
-                      description: manualDesc.trim() || `AvaliaÃ§Ã£o tÃ©cnica sobre ${knowledgeBase}`,
+                      description: manualDesc.trim() || `Avaliação técnica sobre ${knowledgeBase}`,
                       category: kbMeta?.categoryTag || 'Geral',
                       modality: activityType,
                       sourceTitle: knowledgeBase,
@@ -703,13 +703,13 @@ export default function Training() {
             >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">TÃ­tulo do Quiz *</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Título do Quiz *</label>
                   <input
                     type="text"
                     required
                     value={manualTitle}
                     onChange={(e) => setManualTitle(e.target.value)}
-                    placeholder="Ex.: Quiz de SeguranÃ§a e LGPD"
+                    placeholder="Ex.: Quiz de Segurança e LGPD"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                   />
                 </div>
@@ -725,13 +725,13 @@ export default function Training() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">DescriÃ§Ã£o / InstruÃ§Ãµes *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Descrição / Instruções *</label>
                 <textarea
                   rows={2}
                   required
                   value={manualDesc}
                   onChange={(e) => setManualDesc(e.target.value)}
-                  placeholder="Objetivo tÃ©cnico e orientaÃ§Ãµes para responder o quiz..."
+                  placeholder="Objetivo técnico e orientações para responder o quiz..."
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -759,7 +759,7 @@ export default function Training() {
                 {manualQuestions.map((mq, qIdx) => (
                   <div key={qIdx} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-blue-700">QuestÃ£o #{qIdx + 1}</span>
+                      <span className="text-xs font-bold text-blue-700">Questão #{qIdx + 1}</span>
                       {manualQuestions.length > 1 && (
                         <button
                           type="button"
@@ -768,7 +768,7 @@ export default function Training() {
                           }
                           className="text-xs text-red-600 hover:underline"
                         >
-                          Remover questÃ£o
+                          Remover questão
                         </button>
                       )}
                     </div>
@@ -787,7 +787,7 @@ export default function Training() {
                     />
                     <div className="space-y-2">
                       <p className="text-[11px] text-slate-500">
-                        Preencha as alternativas e marque o botÃ£o de rÃ¡dio na alternativa correta:
+                        Preencha as alternativas e marque o botão de rádio na alternativa correta:
                       </p>
                       {mq.options.map((opt, oIdx) => (
                         <div key={oIdx} className="flex items-center gap-2">
@@ -859,12 +859,12 @@ export default function Training() {
                     {activeQuizModal.modality}
                   </span>
                   <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                    NÃ­vel {activeQuizModal.levelLabel} â€¢ +{activeQuizModal.xpAmount} XP
+                    Nível {activeQuizModal.levelLabel} • +{activeQuizModal.xpAmount} XP
                   </span>
                 </div>
                 <h3 className="text-xl font-bold text-slate-900">{activeQuizModal.title}</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Base de referÃªncia: <strong>{activeQuizModal.sourceTitle}</strong> â€¢ {activeQuizModal.questions.length} questÃµes
+                  Base de referência: <strong>{activeQuizModal.sourceTitle}</strong> • {activeQuizModal.questions.length} questões
                 </p>
               </div>
               <button
@@ -897,12 +897,12 @@ export default function Training() {
                     {quizResult.totalQuestions} acertos)
                   </h4>
                   <p className="text-sm font-semibold">
-                    Seus <strong>+{quizResult.xpEarned} NexPoints</strong> foram registrados e serÃ£o creditados apÃ³s aprovaÃ§Ã£o do Administrador!
+                    Seus <strong>+{quizResult.xpEarned} NexPoints</strong> foram registrados e serão creditados após aprovação do Administrador!
                   </p>
                 </div>
 
                 <div className="space-y-3">
-                  <h5 className="text-sm font-bold text-slate-900">Gabarito Detalhado das QuestÃµes:</h5>
+                  <h5 className="text-sm font-bold text-slate-900">Gabarito Detalhado das Questões:</h5>
                   {quizResult.questionResults.map((qr, idx) => (
                     <div
                       key={qr.questionId || idx}
@@ -953,7 +953,7 @@ export default function Training() {
                 {activeQuizModal.questions.map((q, qIdx) => (
                   <div key={q.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                     <p className="font-bold text-slate-900 text-sm">
-                      <span className="text-blue-600 mr-1.5">QuestÃ£o {qIdx + 1}:</span>
+                      <span className="text-blue-600 mr-1.5">Questão {qIdx + 1}:</span>
                       {q.questionText}
                     </p>
 
@@ -968,7 +968,7 @@ export default function Training() {
                             [q.id]: { text: e.target.value },
                           }))
                         }
-                        placeholder="Digite sua resposta tÃ©cnica detalhada..."
+                        placeholder="Digite sua resposta técnica detalhada..."
                         className="w-full p-3 text-sm border border-slate-300 rounded-lg bg-white"
                       />
                     ) : (
@@ -1017,7 +1017,7 @@ export default function Training() {
                           variant="outline"
                           onClick={() => setShowAssignUsersModal(true)}
                         >
-                          <Users className="w-3.5 h-3.5 mr-1.5" /> Vincular UsuÃ¡rios em Massa
+                          <Users className="w-3.5 h-3.5 mr-1.5" /> Vincular Usuários em Massa
                         </Button>
                         <Button
                           size="sm"
@@ -1036,7 +1036,7 @@ export default function Training() {
                               await quizzesApi.delete(activeQuizModal.id, token || undefined)
                               await loadQuizzes()
                               setActiveQuizModal(null)
-                              showToast('Quiz excluÃ­do!', { type: 'info', subtitle: activeQuizModal.title })
+                              showToast('Quiz excluído!', { type: 'info', subtitle: activeQuizModal.title })
                             } catch {
                               setActiveQuizModal(null)
                             }
@@ -1071,18 +1071,18 @@ export default function Training() {
         </div>
       )}
 
-      {/* Modal: Vincular UsuÃ¡rios em Massa (Admin) */}
+      {/* Modal: Vincular Usuários em Massa (Admin) */}
       {showAssignUsersModal && isAdmin && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <Card className="w-full max-w-md p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-lg font-bold text-slate-900">Vincular UsuÃ¡rios em Massa</h3>
+              <h3 className="text-lg font-bold text-slate-900">Vincular Usuários em Massa</h3>
               <button onClick={() => setShowAssignUsersModal(false)} className="text-slate-400 hover:text-slate-700">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <p className="text-xs text-slate-500">
-              Selecione os colaboradores que receberÃ£o esta atividade obrigatÃ³ria:
+              Selecione os colaboradores que receberão esta atividade obrigatória:
             </p>
             <div className="max-h-60 overflow-y-auto space-y-2">
               {allUsersList.map((u) => {
@@ -1139,9 +1139,9 @@ export default function Training() {
                       }
                     }
                     setAssignToast(`${targetIds.length} colaborador(es) vinculados com sucesso!`)
-                    showToast('UsuÃ¡rios vinculados em massa!', {
+                    showToast('Usuários vinculados em massa!', {
                       type: 'success',
-                      subtitle: `${targetIds.length} colaborador(es) vinculados Ã  atividade.`,
+                      subtitle: `${targetIds.length} colaborador(es) vinculados à atividade.`,
                     })
                     setTimeout(() => {
                       setAssignToast(null)
@@ -1149,7 +1149,7 @@ export default function Training() {
                     }, 1500)
                   }}
                 >
-                  Confirmar VÃ­nculo
+                  Confirmar Vínculo
                 </Button>
               </div>
             </div>
@@ -1157,12 +1157,12 @@ export default function Training() {
         </div>
       )}
 
-      {/* Modal: Todos os UsuÃ¡rios do Ranking com Busca e PaginaÃ§Ã£o */}
+      {/* Modal: Todos os Usuários do Ranking com Busca e Paginação */}
       {showAllRankingModal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <Card className="w-full max-w-xl p-6 space-y-4 max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-lg font-bold text-slate-900">Ranking Completo de UsuÃ¡rios</h3>
+              <h3 className="text-lg font-bold text-slate-900">Ranking Completo de Usuários</h3>
               <button onClick={() => setShowAllRankingModal(false)} className="text-slate-400 hover:text-slate-700">
                 <X className="w-5 h-5" />
               </button>
@@ -1206,8 +1206,8 @@ export default function Training() {
           <Card className="w-full max-w-2xl p-6 space-y-4 max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
-                <h3 className="text-lg font-bold text-slate-900">Todos os Emblemas DisponÃ­veis</h3>
-                <p className="text-xs text-slate-500">Confira a descriÃ§Ã£o de como desbloquear cada conquista</p>
+                <h3 className="text-lg font-bold text-slate-900">Todos os Emblemas Disponíveis</h3>
+                <p className="text-xs text-slate-500">Confira a descrição de como desbloquear cada conquista</p>
               </div>
               <button onClick={() => setShowAllBadgesModal(false)} className="text-slate-400 hover:text-slate-700">
                 <X className="w-5 h-5" />
