@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { uploadsApi } from '../services/api'
+import { uploadsApi, resolveMediaUrl } from '../services/api'
 import { useAuth } from '../contexts/AuthContext'
 
 declare global {
@@ -27,7 +27,7 @@ class S3UploadAdapter {
     const file = await this.loader.file
     const result = await uploadsApi.uploadImage(file, this.token)
     return {
-      default: result.url,
+      default: resolveMediaUrl(result.url) || result.url,
     }
   }
 
@@ -52,17 +52,21 @@ export default function CKEditor({ value, onChange, placeholder = 'Digite aqui..
   useEffect(() => {
     if (!containerRef.current) return
 
+    let cancelled = false
+    let retryTimer: ReturnType<typeof setTimeout> | undefined
+
     const initEditor = () => {
+      if (cancelled || !containerRef.current) return
+
       if (typeof window.ClassicEditor === 'undefined') {
-        setTimeout(initEditor, 100)
+        retryTimer = setTimeout(initEditor, 120)
         return
       }
 
-      // Prevent duplicate initialization
       if (editorRef.current || isInitializing.current) return
       isInitializing.current = true
 
-      window.ClassicEditor.create(containerRef.current!, {
+      window.ClassicEditor.create(containerRef.current, {
         extraPlugins: [
           function (editor: any) {
             try {
@@ -83,43 +87,56 @@ export default function CKEditor({ value, onChange, placeholder = 'Digite aqui..
           'imageUpload', '|',
           'indent', 'outdent', '|',
           'blockQuote', 'insertTable', '|',
-          'undo', 'redo'
+          'undo', 'redo',
         ],
-        placeholder: placeholder,
+        placeholder,
         language: 'pt-br',
-      }).then((editor: any) => {
-        editorRef.current = editor
-        isReady.current = true
-        isInitializing.current = false
-
-        if (valueRef.current) {
-          editor.setData(valueRef.current)
-        }
-
-        editor.model.document.on('change:data', () => {
-          const data = editor.getData()
-          onChangeRef.current(data)
-        })
-      }).catch((error: any) => {
-        isInitializing.current = false
-        console.error('CKEditor initialization error:', error)
       })
+        .then((editor: any) => {
+          isInitializing.current = false
+          if (cancelled) {
+            try {
+              editor.destroy()
+            } catch {
+              // ignore
+            }
+            return
+          }
+
+          editorRef.current = editor
+          isReady.current = true
+
+          if (valueRef.current) {
+            editor.setData(valueRef.current)
+          }
+
+          editor.model.document.on('change:data', () => {
+            const data = editor.getData()
+            onChangeRef.current(data)
+          })
+        })
+        .catch((error: any) => {
+          isInitializing.current = false
+          console.error('CKEditor initialization error:', error)
+        })
     }
 
     initEditor()
 
     return () => {
+      cancelled = true
+      if (retryTimer) clearTimeout(retryTimer)
       if (editorRef.current) {
         try {
           editorRef.current.destroy()
-        } catch (e) {
+        } catch {
           // ignore
         }
         editorRef.current = null
         isReady.current = false
       }
     }
-  }, [])
+  }, [placeholder])
 
   useEffect(() => {
     if (isReady.current && editorRef.current && value !== editorRef.current.getData()) {
@@ -128,8 +145,8 @@ export default function CKEditor({ value, onChange, placeholder = 'Digite aqui..
   }, [value])
 
   return (
-    <div className="border border-slate-200 rounded-lg overflow-hidden">
-      <div ref={containerRef} className="min-h-[200px]" />
+    <div className="border border-slate-200 rounded-lg overflow-hidden bg-white">
+      <div ref={containerRef} className="min-h-[220px]" />
     </div>
   )
 }

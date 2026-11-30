@@ -1,15 +1,12 @@
 import { useState, useEffect } from 'react'
 import {
-  FileText,
-  PenTool,
-  ListChecks,
   Lightbulb,
+  PenTool,
   Zap,
   HelpCircle,
   Play,
   Trophy,
   BookOpen,
-  ExternalLink,
   Users,
   X,
   RefreshCw,
@@ -20,15 +17,12 @@ import {
 import { useAuth } from '../contexts/AuthContext'
 import { useUser } from '../contexts/UserContext'
 import {
-  coursesApi,
   quizzesApi,
   ranksApi,
   badgesApi,
   processesApi,
   caseStudiesApi,
   usersApi,
-  resolveMediaUrl,
-  Course,
   QuizDto,
   QuizSubmissionResult,
   Badge as BadgeType,
@@ -37,56 +31,27 @@ import { useApi } from '../hooks/useApi'
 import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
 import Badge from '../components/ui/Badge'
-import ProgressBar from '../components/ui/ProgressBar'
-import DescriptionRenderer from '../components/ui/DescriptionRenderer'
-import { showToast, showXpToast, showConfirm } from '../utils/toast'
-
-function TrainingIcon({ type }: { type: string }) {
-  const icons: Record<string, JSX.Element> = {
-    document: <FileText className="w-6 h-6" />,
-    pencil: <PenTool className="w-6 h-6" />,
-    list: <ListChecks className="w-6 h-6" />,
-  }
-  return icons[type] || null
-}
-
-interface GeneratedActivity {
-  type: 'quiz' | 'open' | 'boolean'
-  title: string
-  question: string
-  options: string[]
-  correctIndex: number
-  keywords?: string[]
-  explanation: string
-}
+import { showToast, showConfirm } from '../utils/toast'
 
 export default function Training() {
   const { user, token } = useAuth()
-  const { badges, courses: userCourses, addXp, refreshCourses, refreshAll, isLoading: userLoading } = useUser()
+  const { badges, refreshAll, isLoading: userLoading } = useUser()
   const [activeTab, setActiveTab] = useState('Todos')
-  const [knowledgeBase, setKnowledgeBase] = useState('Política de Privacidade 2024')
-  const [activityType, setActivityType] = useState('Múltipla Escolha (Quiz)')
+  const [knowledgeBase, setKnowledgeBase] = useState('PolÃ­tica de Privacidade 2024')
+  const [activityType, setActivityType] = useState('MÃºltipla Escolha (Quiz)')
   const [isGenerating, setIsGenerating] = useState(false)
-  const [generatedActivity, setGeneratedActivity] = useState<GeneratedActivity | null>(null)
-  const [selectedOption, setSelectedOption] = useState<number | null>(null)
-  const [openAnswerText, setOpenAnswerText] = useState('')
-  const [isOpenAnswerValid, setIsOpenAnswerValid] = useState(false)
-  const [hasAnswered, setHasAnswered] = useState(false)
-  const [selectedCourse, setSelectedCourse] = useState<Course | null>(null)
-  const [isAdvancingLesson, setIsAdvancingLesson] = useState(false)
-  const [lessonFeedback, setLessonFeedback] = useState<string | null>(null)
 
   const isAdmin = user?.role === 'Admin'
   const [kbSearchQuery, setKbSearchQuery] = useState('')
   const [kbSources, setKbSources] = useState<
     { id: string; title: string; typeTag: string; categoryTag: string }[]
   >([
-    { id: 'kb-1', title: 'Política de Privacidade 2024', typeTag: 'Processo', categoryTag: 'Segurança' },
+    { id: 'kb-1', title: 'PolÃ­tica de Privacidade 2024', typeTag: 'Processo', categoryTag: 'SeguranÃ§a' },
     { id: 'kb-2', title: 'Guia de Estilo Editorial', typeTag: 'Artigo', categoryTag: 'Editorial' },
     { id: 'kb-3', title: 'Processos Internos e LGPD', typeTag: 'Processo', categoryTag: 'Compliance' },
-    { id: 'kb-4', title: 'Resolução de Erros de APIs', typeTag: 'Estudo de Caso', categoryTag: 'Tecnologia' },
+    { id: 'kb-4', title: 'ResoluÃ§Ã£o de Erros de APIs', typeTag: 'Estudo de Caso', categoryTag: 'Tecnologia' },
   ])
-  const [technicalLevel, setTechnicalLevel] = useState<'Iniciante' | 'Intermediário' | 'Avançado'>('Intermediário')
+  const [technicalLevel, setTechnicalLevel] = useState<'Iniciante' | 'IntermediÃ¡rio' | 'AvanÃ§ado'>('IntermediÃ¡rio')
   const [customXp, setCustomXp] = useState(50)
 
   // Manual Activity / Multi-Question Quiz Creation Modal (Admin)
@@ -172,6 +137,9 @@ export default function Training() {
       }
       if (combined.length > 0) {
         setKbSources(combined)
+        setKnowledgeBase((prev) =>
+          combined.some((item) => item.title === prev) ? prev : combined[0].title
+        )
       }
       if (badgeRes.status === 'fulfilled' && badgeRes.value) {
         setAllBadgesCatalog(badgeRes.value)
@@ -182,156 +150,25 @@ export default function Training() {
     })
   }, [token, isAdmin])
 
-  const { data: courses, loading: coursesLoading } = useApi(
-    () => coursesApi.getAll(token || undefined),
-    [token]
-  )
-
   const { data: leaderboard, loading: leaderboardLoading, refetch: refetchLeaderboard } = useApi(
     () => ranksApi.getLeaderboard(token || undefined),
     [token]
   )
-
-  const fallbackCourses: Course[] = [
-    {
-      id: 'c1',
-      title: 'Fundamentos de Segurança e LGPD',
-      description: 'Aprenda os princípios fundamentais da Lei Geral de Proteção de Dados e segurança da informação aplicados ao dia a dia.',
-      totalLessons: 6,
-      totalXp: 120,
-      level: 0,
-      categoryId: 'seg',
-      categoryName: 'Segurança',
-      authorId: 'u1',
-      authorName: 'Equipe de Compliance',
-      isActive: true,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    },
-    {
-      id: 'c2',
-      title: 'Boas Práticas de Integrações de API',
-      description: 'Como lidar com autenticação segura, rate limits e tratamento de erros conhecidos em integrações.',
-      totalLessons: 8,
-      totalXp: 180,
-      level: 1,
-      categoryId: 'tec',
-      categoryName: 'Tecnologia',
-      authorId: 'u2',
-      authorName: 'Arquitetura de Software',
-      isActive: true,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    },
-    {
-      id: 'c3',
-      title: 'Comunicação e Redação Editorial',
-      description: 'Técnicas para produção de manuais, artigos e documentação clara e padronizada para os times.',
-      totalLessons: 5,
-      totalXp: 100,
-      level: 0,
-      categoryId: 'ed',
-      categoryName: 'Editorial',
-      authorId: 'u3',
-      authorName: 'Comunicação Interna',
-      isActive: true,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    }
-  ]
-
-  const displayCourses = (courses && courses.length > 0) ? courses : fallbackCourses
-
-  const filteredCourses = [...displayCourses]
-    .filter((course) => {
-      if (activeTab === 'Quizzes' && course.level !== 0) return false
-      if (activeTab === 'Abertas' && course.level < 1) return false
-      if (categoryFilter !== 'Todas' && (course.categoryName || 'Corporativo') !== categoryFilter) return false
-      if (activitySearch.trim()) {
-        const q = activitySearch.toLowerCase()
-        if (!course.title.toLowerCase().includes(q) && !course.description.toLowerCase().includes(q)) return false
-      }
-      return true
-    })
-    .sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'))
 
   const selectedKbMeta = kbSources.find((k) => k.title === knowledgeBase) || kbSources[0]
   const filteredKbSources = kbSources
     .filter((k) => !kbSearchQuery.trim() || k.title.toLowerCase().includes(kbSearchQuery.toLowerCase()))
     .slice(0, 10)
 
-  const quizBank: Record<string, GeneratedActivity> = {
-    'Política de Privacidade 2024': {
-      type: 'quiz',
-      title: 'Atividade Prática: Política de Privacidade 2024',
-      question: 'De acordo com as diretrizes de "Política de Privacidade 2024", qual é a conduta padrão exigida para incidentes de acesso não autorizado ou vazamento de dados pessoais?',
-      options: [
-        'Ignorar temporariamente se não houver impacto imediato percebido.',
-        'Notificar imediatamente o time de Segurança/DPO e registrar o incidente na Central de Erros Conhecidos.',
-        'Reiniciar o servidor sem guardar logs de auditoria.',
-        'Excluir a conta do usuário envolvido sem notificação.'
-      ],
-      correctIndex: 1,
-      keywords: ['dpo', 'segurança', 'notificar', 'lgpd', 'auditoria', 'incidente', 'logs'],
-      explanation: 'Correto! A resposta em conformidade com a LGPD exige notificação imediata ao DPO/Segurança e preservação de logs para mitigação.'
-    },
-    'Guia de Estilo Editorial': {
-      type: 'quiz',
-      title: 'Atividade Prática: Guia de Estilo Editorial',
-      question: 'Qual é a recomendação essencial do Guia de Estilo Editorial antes de publicar um novo manual técnico na base de conhecimento?',
-      options: [
-        'Publicar diretamente sem revisão para agilizar a entrega.',
-        'Utilizar jargões sem explicação e omitir pré-requisitos.',
-        'Submeter pelo Fluxo de Revisão Editorial garantindo tom de voz claro, passos numerados e validação técnica.',
-        'Restringir o acesso apenas para administradores.'
-      ],
-      correctIndex: 2,
-      keywords: ['revisão', 'claro', 'padronização', 'validação', 'etapas', 'editorial'],
-      explanation: 'Perfeito! Todo manual corporativo deve passar pelo fluxo de revisão e ter etapas testadas e objetivas.'
-    },
-    'Processos Internos e LGPD': {
-      type: 'quiz',
-      title: 'Atividade Prática: Processos Internos e LGPD',
-      question: 'Ao realizar a redefinição de credenciais de contas Master corporativas, qual requisito de segurança é obrigatório?',
-      options: [
-        'Enviar a nova senha em texto puro por chat.',
-        'Exigir duplo fator de autenticação (2FA) e link temporário com expiração de 15 minutos e trilha de auditoria.',
-        'Utilizar uma senha padrão compartilhada pela equipe.',
-        'Desativar os alertas de login por 24 horas.'
-      ],
-      correctIndex: 1,
-      keywords: ['2fa', 'duplo fator', 'auditoria', 'temporário', 'expiração', 'criptografado'],
-      explanation: 'Exato! O procedimento homologado exige 2FA obrigatório, expiração curta de token e log criptografado.'
-    },
-    'Resolução de Erros de APIs': {
-      type: 'quiz',
-      title: 'Atividade Prática: Resolução de Erros de APIs',
-      question: 'Como resolver falhas de timeout e latência alta em webhooks de integração com sistemas legados?',
-      options: [
-        'Aumentar o timeout do cliente indefinidamente e bloquear a thread.',
-        'Desacoplar o recebimento usando fila assíncrona (RabbitMQ/SQS) respondendo HTTP 200 imediato e retry com backoff.',
-        'Desligar a validação de assinatura do webhook.',
-        'Reprocessar manualmente banco a banco uma vez por mês.'
-      ],
-      correctIndex: 1,
-      keywords: ['fila', 'assíncrona', 'sqs', 'rabbitmq', 'retry', 'idempotência', 'webhook'],
-      explanation: 'Excelente! Filas assíncronas e idempotência resolvem gargalos de webhooks e estão documentadas na Central de Erros Conhecidos.'
-    }
-  }
-
   const handleGenerateTraining = async () => {
+    if (!isAdmin || isGenerating) return
     setIsGenerating(true)
-    setGeneratedActivity(null)
-    setSelectedOption(null)
-    setOpenAnswerText('')
-    setIsOpenAnswerValid(false)
-    setHasAnswered(false)
 
-    const lvlNum = technicalLevel === 'Iniciante' ? 0 : technicalLevel === 'Intermediário' ? 1 : 2
+    const lvlNum = technicalLevel === 'Iniciante' ? 0 : technicalLevel === 'IntermediÃ¡rio' ? 1 : 2
     const kbMeta = kbSources.find((k) => k.title === knowledgeBase)
 
     try {
-      const createdQuiz = await quizzesApi.generateWithAi(
+      const response = await quizzesApi.generateWithAi(
         {
           topicTitle: knowledgeBase,
           category: kbMeta?.categoryTag || 'Geral',
@@ -342,67 +179,25 @@ export default function Training() {
         },
         token || undefined
       )
+      const createdQuiz = 'quiz' in response ? response.quiz : response
+      const usedGemini = 'usedGemini' in response ? response.usedGemini : false
       await loadQuizzes()
-      setIsGenerating(false)
-      showToast('Quiz gerado com IA!', {
-        type: 'success',
-        subtitle: `"${createdQuiz.title}" foi salvo e aberto para resolução.`,
-      })
+      showToast(
+        usedGemini ? 'Atividade gerada com Gemini IA!' : 'Atividade gerada com modelo padrÃ£o!',
+        {
+          type: 'success',
+          subtitle: `"${createdQuiz.title}" foi salva e aberta para revisÃ£o.`,
+        }
+      )
       handleOpenQuizPlayer(createdQuiz)
-      return
-    } catch {
-      // Fallback local interactive preview if backend unreachable
-    }
-
-    setTimeout(() => {
+    } catch (err) {
+      showToast('Erro ao gerar atividade com IA.', {
+        type: 'error',
+        subtitle: err instanceof Error ? err.message : 'Verifique a conexÃ£o com o servidor.',
+      })
+    } finally {
       setIsGenerating(false)
-      const base = quizBank[knowledgeBase] || quizBank['Política de Privacidade 2024']
-      if (activityType === 'Verdadeiro ou Falso') {
-        setGeneratedActivity({
-          ...base,
-          type: 'boolean',
-          title: `Desafio V/F: ${knowledgeBase}`,
-          question: `Julgue a afirmação sobre "${knowledgeBase}": "${base.options[base.correctIndex]}"`,
-          options: ['Verdadeiro (Em conformidade com o padrão NextStep)', 'Falso (Viola as diretrizes internas)'],
-          correctIndex: 0,
-        })
-      } else if (activityType === 'Perguntas Abertas') {
-        setGeneratedActivity({
-          ...base,
-          type: 'open',
-          title: `Questão Discursiva: ${knowledgeBase}`,
-        })
-      } else {
-        setGeneratedActivity({ ...base, type: 'quiz' })
-      }
-    }, 500)
-  }
-
-  const handleConfirmQuizAnswer = async () => {
-    if (!generatedActivity) return
-    setHasAnswered(true)
-
-    if (generatedActivity.type === 'open') {
-      const normalized = openAnswerText.trim().toLowerCase()
-      const matchesKeyword = (generatedActivity.keywords || []).some((kw) => normalized.includes(kw))
-      const valid = normalized.length >= 15 || matchesKeyword
-      setIsOpenAnswerValid(valid)
-      if (valid) {
-        await addXp(35)
-        refetchLeaderboard()
-      }
-      return
     }
-
-    if (selectedOption === null) return
-    if (selectedOption === generatedActivity.correctIndex) {
-      await addXp(35)
-      refetchLeaderboard()
-    }
-  }
-
-  const getSelectedUserCourse = (courseId: string) => {
-    return userCourses?.find((uc) => uc.courseId === courseId)
   }
 
   const handleOpenQuizPlayer = (quiz: QuizDto) => {
@@ -412,7 +207,7 @@ export default function Training() {
   }
 
   const handleSubmitActiveQuiz = async () => {
-    if (!activeQuizModal) return
+    if (!activeQuizModal || isSubmittingQuiz) return
     setIsSubmittingQuiz(true)
     try {
       const formattedAnswers = activeQuizModal.questions.map((q) => ({
@@ -430,43 +225,20 @@ export default function Training() {
       )
       setQuizResult(res)
       if (!isAdmin && res.xpEarned > 0) {
-        showXpToast(res.xpEarned, `Quiz concluído (${res.scorePercentage}% de acerto)`)
+        showToast(`Atividade concluÃ­da (${res.scorePercentage}% de acerto)!`, {
+          type: 'success',
+          subtitle: `+${res.xpEarned} NexPoints enviados para aprovaÃ§Ã£o do Administrador.`,
+        })
       } else {
-        showToast(`Quiz finalizado: ${res.scorePercentage}% de acerto`, { type: 'info' })
+        showToast(`Atividade finalizada: ${res.scorePercentage}% de acerto`, { type: 'info' })
       }
       await refreshAll()
       refetchLeaderboard()
       await loadQuizzes()
-    } catch {
-      // Local evaluation fallback
-      let correctCount = 0
-      const qResults = activeQuizModal.questions.map((q) => {
-        const ans = quizAnswers[q.id]
-        const correctOpt = q.options.find((o) => o.isCorrect)
-        const chosenOpt = q.options.find((o) => o.id === ans?.optionId)
-        const isCorrect = Boolean(chosenOpt?.isCorrect)
-        if (isCorrect) correctCount++
-        return {
-          questionId: q.id,
-          questionText: q.questionText,
-          userAnswer: chosenOpt?.optionText || ans?.text || 'Não respondida',
-          correctAnswer: correctOpt?.optionText || '',
-          isCorrect,
-        }
-      })
-      const total = Math.max(1, activeQuizModal.questions.length)
-      const pct = Math.round((correctCount / total) * 100)
-      const xpEarned = pct >= 60 ? activeQuizModal.xpAmount : 15
-      await addXp(xpEarned)
-      setQuizResult({
-        quizId: activeQuizModal.id,
-        quizTitle: activeQuizModal.title,
-        scorePercentage: pct,
-        correctCount,
-        totalQuestions: activeQuizModal.questions.length,
-        passed: pct >= 60,
-        xpEarned,
-        questionResults: qResults,
+    } catch (err) {
+      showToast('Erro ao enviar respostas da atividade.', {
+        type: 'error',
+        subtitle: err instanceof Error ? err.message : 'Tente novamente em instantes.',
       })
     } finally {
       setIsSubmittingQuiz(false)
@@ -498,28 +270,6 @@ export default function Training() {
     })
     .sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'))
 
-  const handleAdvanceLesson = async (course: Course) => {
-    setIsAdvancingLesson(true)
-    setLessonFeedback(null)
-    try {
-      const updated = await coursesApi.advanceLesson(course.id, token || undefined)
-      await addXp(15)
-      await refreshCourses()
-      await refreshAll()
-      refetchLeaderboard()
-      if (updated.isCompleted) {
-        setLessonFeedback(`🎉 Parabéns! Você concluiu 100% do curso "${course.title}" e recebeu a recompensa total!`)
-      } else {
-        setLessonFeedback(`✅ Módulo concluído! Progresso atual: ${updated.completedLessons}/${updated.totalLessons} (${updated.progressPercentage}%) • +15 XP`)
-      }
-    } catch {
-      await addXp(15)
-      setLessonFeedback(`✅ Módulo de estudo registrado com sucesso! Você ganhou +15 XP.`)
-    } finally {
-      setIsAdvancingLesson(false)
-    }
-  }
-
   if (userLoading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -531,8 +281,6 @@ export default function Training() {
     )
   }
 
-  const activeUserCourse = selectedCourse ? getSelectedUserCourse(selectedCourse.id) : undefined
-
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -540,7 +288,7 @@ export default function Training() {
         <div>
           <p className="text-sm text-slate-500 uppercase tracking-wide mb-1">Central de Aprendizado</p>
           <h1 className="text-3xl font-bold text-slate-900">Atividades e Treinamentos</h1>
-          <p className="text-slate-600 mt-1">Aprimore suas competências, realize quizzes interativos e ganhe pontos de experiência.</p>
+          <p className="text-slate-600 mt-1">Aprimore suas competÃªncias, realize quizzes interativos e ganhe pontos de experiÃªncia.</p>
         </div>
         <div className="flex items-center gap-2">
           <div className="flex -space-x-2">
@@ -555,7 +303,8 @@ export default function Training() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left column - 2/3 width */}
         <div className="lg:col-span-2 space-y-6">
-          {/* AI Training Generator */}
+          {/* AI Training Generator (Apenas Admin) */}
+          {isAdmin && (
           <Card className="p-6">
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
@@ -575,7 +324,7 @@ export default function Training() {
                   </label>
                   {selectedKbMeta && (
                     <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
-                      {selectedKbMeta.typeTag} • {selectedKbMeta.categoryTag}
+                      {selectedKbMeta.typeTag} â€¢ {selectedKbMeta.categoryTag}
                     </span>
                   )}
                 </div>
@@ -606,7 +355,7 @@ export default function Training() {
                     onChange={(e) => setActivityType(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:bg-white"
                   >
-                    <option>Múltipla Escolha (Quiz)</option>
+                    <option>MÃºltipla Escolha (Quiz)</option>
                     <option>Perguntas Abertas</option>
                     <option>Arrastar e Soltar</option>
                     <option>Preencher Lacunas</option>
@@ -615,15 +364,15 @@ export default function Training() {
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">Nível Técnico</label>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">NÃ­vel TÃ©cnico</label>
                     <select
                       value={technicalLevel}
                       onChange={(e) => setTechnicalLevel(e.target.value as typeof technicalLevel)}
                       className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                     >
                       <option value="Iniciante">Iniciante</option>
-                      <option value="Intermediário">Intermediário</option>
-                      <option value="Avançado">Avançado</option>
+                      <option value="IntermediÃ¡rio">IntermediÃ¡rio</option>
+                      <option value="AvanÃ§ado">AvanÃ§ado</option>
                     </select>
                   </div>
                   <div>
@@ -660,103 +409,25 @@ export default function Training() {
               )}
             </div>
 
-            {/* Generated Activity Interactive Box */}
-            {generatedActivity && (
-              <div className="mt-5 p-4 bg-blue-50 border border-blue-200 rounded-xl space-y-4 animate-in fade-in duration-300">
-                <div className="flex items-center justify-between">
-                  <Badge variant="info">Atividade Gerada</Badge>
-                  <span className="text-xs font-bold text-blue-700">+35 XP</span>
-                </div>
-                <div>
-                  <h4 className="font-semibold text-slate-900 mb-1">{generatedActivity.title}</h4>
-                  <p className="text-sm text-slate-700 font-medium">{generatedActivity.question}</p>
-                </div>
-                {generatedActivity.type === 'open' ? (
-                  <div className="space-y-2">
-                    <textarea
-                      rows={3}
-                      disabled={hasAnswered}
-                      value={openAnswerText}
-                      onChange={(e) => setOpenAnswerText(e.target.value)}
-                      placeholder="Escreva sua análise técnica com base nas diretrizes do processo..."
-                      className="w-full p-3 rounded-lg text-sm border border-slate-200 bg-white focus:outline-none focus:border-blue-500"
-                    />
-                    {generatedActivity.keywords && (
-                      <p className="text-[11px] text-slate-500">
-                        Conceitos esperados: {generatedActivity.keywords.slice(0, 4).join(', ')}
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {generatedActivity.options.map((option, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => !hasAnswered && setSelectedOption(idx)}
-                        disabled={hasAnswered}
-                        className={`w-full text-left p-3 rounded-lg text-sm border transition-all ${
-                          selectedOption === idx
-                            ? hasAnswered
-                              ? idx === generatedActivity.correctIndex
-                                ? 'bg-green-100 border-green-400 text-green-900 font-medium'
-                                : 'bg-red-100 border-red-400 text-red-900'
-                              : 'bg-blue-100 border-blue-400 text-blue-900 font-medium'
-                            : hasAnswered && idx === generatedActivity.correctIndex
-                            ? 'bg-green-100 border-green-400 text-green-900 font-medium'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        <span className="font-bold mr-2">{String.fromCharCode(65 + idx)})</span>
-                        {option}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {!hasAnswered ? (
-                  <Button
-                    className="w-full"
-                    disabled={generatedActivity.type === 'open' ? openAnswerText.trim().length < 5 : selectedOption === null}
-                    onClick={handleConfirmQuizAnswer}
-                  >
-                    Confirmar Resposta
-                  </Button>
-                ) : (
-                  <div className="p-3 bg-white border rounded-lg text-xs space-y-1">
-                    {generatedActivity.type === 'open' ? (
-                      <p className={`font-semibold ${isOpenAnswerValid ? 'text-green-700' : 'text-amber-700'}`}>
-                        {isOpenAnswerValid
-                          ? '🎉 Excelente síntese! Você ganhou +35 XP no seu perfil!'
-                          : '💡 Resposta muito curta. Confira a resposta de referência:'}
-                      </p>
-                    ) : (
-                      <p className={`font-semibold ${selectedOption === generatedActivity.correctIndex ? 'text-green-700' : 'text-red-700'}`}>
-                        {selectedOption === generatedActivity.correctIndex ? '🎉 Resposta Correta! Você ganhou +35 XP no seu perfil!' : '❌ Incorreto. Veja o gabarito comentado:'}
-                      </p>
-                    )}
-                    <p className="text-slate-600">{generatedActivity.explanation}</p>
-                  </div>
-                )}
-              </div>
-            )}
           </Card>
+          )}
 
           {/* Available Trainings / Activities (Sorted Alphabetically + Fixed Height Scroll Container) */}
           <Card className="p-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
               <div>
                 <h3 className="text-lg font-semibold text-slate-900">
-                  {isAdmin ? 'Todas as Atividades Cadastradas (Ordem Alfabética)' : 'Atividades Vinculadas'}
+                  {isAdmin ? 'Todas as Atividades Cadastradas (Ordem AlfabÃ©tica)' : 'Atividades Vinculadas'}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Container com rolagem interna • Filtre por categoria, tipo ou nível técnico
+                  Container com rolagem interna â€¢ Filtre por categoria, tipo ou nÃ­vel tÃ©cnico
                 </p>
               </div>
               <div className="flex bg-slate-100 rounded-lg p-1">
                 {[
-                  { id: 'Todos', label: 'Todos Níveis' },
+                  { id: 'Todos', label: 'Todos NÃ­veis' },
                   { id: 'Quizzes', label: 'Iniciante' },
-                  { id: 'Abertas', label: 'Intermediário/Avançado' }
+                  { id: 'Abertas', label: 'IntermediÃ¡rio/AvanÃ§ado' }
                 ].map((tab) => (
                   <button
                     key={tab.id}
@@ -777,7 +448,7 @@ export default function Training() {
                 type="text"
                 value={activitySearch}
                 onChange={(e) => setActivitySearch(e.target.value)}
-                placeholder="Pesquisar atividade pelo título ou descrição..."
+                placeholder="Pesquisar atividade pelo tÃ­tulo ou descriÃ§Ã£o..."
                 className="flex-1 px-3 py-2 text-xs border border-slate-200 rounded-lg"
               />
               <select
@@ -786,7 +457,7 @@ export default function Training() {
                 className="px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
               >
                 <option value="Todas">Todas Categorias</option>
-                {Array.from(new Set(displayCourses.map((c) => c.categoryName || 'Corporativo'))).map((cat) => (
+                {Array.from(new Set(quizzesList.map((q) => q.category || 'Geral'))).map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
                   </option>
@@ -798,15 +469,19 @@ export default function Training() {
                 className="px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white"
               >
                 <option value="Todos">Todos os Tipos</option>
-                <option value="Múltipla Escolha">Múltipla Escolha</option>
+                <option value="MÃºltipla Escolha">MÃºltipla Escolha</option>
                 <option value="Dissertativa">Dissertativa</option>
                 <option value="Arrastar e Soltar">Arrastar e Soltar</option>
                 <option value="Preencher Lacunas">Preencher Lacunas</option>
               </select>
             </div>
 
-            {coursesLoading && quizzesLoading ? (
-              <div className="text-center py-8 text-slate-500">Carregando quizzes e atividades...</div>
+            {quizzesLoading ? (
+              <div className="text-center py-8 text-slate-500">Carregando atividades...</div>
+            ) : filteredQuizzes.length === 0 ? (
+              <div className="text-center py-8 text-slate-500 text-sm">
+                Nenhuma atividade encontrada para os filtros selecionados.
+              </div>
             ) : (
               <div className="space-y-3 max-h-[480px] overflow-y-auto pr-1">
                 {/* Interactive Quizzes from Database */}
@@ -831,75 +506,27 @@ export default function Training() {
                               {quiz.modality}
                             </span>
                             {quiz.userCompleted && (
-                              <Badge variant="success">Concluído ({quiz.userScore}%)</Badge>
+                              <Badge variant="success">ConcluÃ­do ({quiz.userScore}%)</Badge>
                             )}
                           </div>
                           <p className="text-xs text-slate-500 mt-1">
-                            {quiz.questionsCount} questões • +{quiz.xpAmount} XP • Nível {quiz.levelLabel} • Base:{' '}
+                            {quiz.questionsCount} questÃµes â€¢ +{quiz.xpAmount} NexP â€¢ NÃ­vel {quiz.levelLabel} â€¢ Base:{' '}
                             <strong>{quiz.sourceTitle}</strong>
                           </p>
                         </div>
                       </div>
                       <Button size="sm" variant={quiz.userCompleted ? 'outline' : 'primary'} className="shrink-0">
                         {quiz.userCompleted ? (
-                          'Refazer Quiz'
+                          'Refazer Atividade'
                         ) : (
                           <>
-                            Iniciar Quiz <Play className="w-3.5 h-3.5 ml-1 fill-current" />
+                            Iniciar Atividade <Play className="w-3.5 h-3.5 ml-1 fill-current" />
                           </>
                         )}
                       </Button>
                     </div>
                   </Card>
                 ))}
-
-                {/* Courses / Trainings */}
-                {filteredCourses.map((course) => {
-                  const uc = getSelectedUserCourse(course.id)
-                  return (
-                    <Card
-                      key={course.id}
-                      onClick={() => {
-                        setSelectedCourse(course)
-                        setLessonFeedback(null)
-                      }}
-                      className="p-4 hover:shadow-md hover:border-blue-200 transition-all cursor-pointer group"
-                    >
-                      <div className="flex items-center gap-4">
-                        {resolveMediaUrl(course.thumbnailUrl) ? (
-                          <img
-                            src={resolveMediaUrl(course.thumbnailUrl)}
-                            alt={course.title}
-                            className="w-12 h-12 rounded-lg object-cover shadow-2xs shrink-0"
-                          />
-                        ) : (
-                          <div className="w-12 h-12 bg-blue-50 rounded-lg flex items-center justify-center text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition-colors shrink-0">
-                            <TrainingIcon type="document" />
-                          </div>
-                        )}
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2">
-                            <h4 className="font-semibold text-slate-900 group-hover:text-blue-600 transition-colors">
-                              {course.title}
-                            </h4>
-                            {uc?.isCompleted && (
-                              <Badge variant="success">Concluído</Badge>
-                            )}
-                            {uc && !uc.isCompleted && (
-                              <Badge variant="info">{uc.progressPercentage}%</Badge>
-                            )}
-                          </div>
-                          <p className="text-sm text-slate-500">
-                            {course.totalLessons} lições • {course.totalXp} XP • Nível {course.level === 0 ? 'Iniciante' : course.level === 1 ? 'Intermediário' : 'Avançado'}
-                          </p>
-                        </div>
-                        <svg className="w-5 h-5 text-slate-400 group-hover:text-blue-600 group-hover:translate-x-1 transition-all" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                        </svg>
-                      </div>
-                    </Card>
-                  )
-                })}
               </div>
             )}
           </Card>
@@ -907,12 +534,12 @@ export default function Training() {
 
         {/* Right column - 1/3 width */}
         <div className="space-y-6">
-          {/* Global Ranking (Top 20 + Pódio + Modal Ver Mais) */}
+          {/* Global Ranking (Top 20 + PÃ³dio + Modal Ver Mais) */}
           <Card className="p-6">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-lg font-semibold text-slate-900">Ranking Geral (Top 20)</h3>
-                <p className="text-xs text-slate-500">Destaque no pódio corporativo</p>
+                <p className="text-xs text-slate-500">Destaque no pÃ³dio corporativo</p>
               </div>
               <button
                 type="button"
@@ -942,9 +569,8 @@ export default function Training() {
                       </span>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-slate-900 truncate">{entry.userName}</p>
-                        <p className="text-xs text-slate-500">{entry.rankName}</p>
                       </div>
-                      <span className="text-sm font-semibold text-slate-900">{entry.totalXp} pts</span>
+                      <span className="text-sm font-semibold text-slate-900">{entry.totalXp} XP</span>
                     </div>
                   ))
                 ) : (
@@ -953,7 +579,7 @@ export default function Training() {
                       { name: 'Ana Silva', pts: 1250, pos: 1 },
                       { name: 'Carlos Mendes', pts: 980, pos: 2 },
                       { name: 'Rodrigo Alencar', pts: 840, pos: 3 },
-                      { name: user?.fullName || 'Você', pts: 520, pos: 4 },
+                      { name: user?.fullName || 'VocÃª', pts: 520, pos: 4 },
                     ].map((entry) => (
                       <div key={entry.pos} className="flex items-center gap-3 p-2 rounded-lg hover:bg-slate-50">
                         <span className={`text-sm font-bold w-6 ${entry.pos === 1 ? 'text-amber-500' : 'text-slate-500'}`}>
@@ -971,7 +597,7 @@ export default function Training() {
             )}
           </Card>
 
-          {/* Recent Achievements (Apenas Usuário Comum — Admin não possui badges pessoais) */}
+          {/* Recent Achievements (Apenas UsuÃ¡rio Comum â€” Admin nÃ£o possui badges pessoais) */}
           {!isAdmin && (
           <Card className="p-6">
             <div className="flex items-center justify-between mb-4">
@@ -1020,111 +646,7 @@ export default function Training() {
         </div>
       </div>
 
-      {/* Course Detail & Study Modal */}
-      {selectedCourse && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4">
-            <div className="flex items-start justify-between">
-              <div>
-                <Badge variant="info" className="mb-2">
-                  {selectedCourse.level === 0 ? 'Nível Iniciante' : selectedCourse.level === 1 ? 'Nível Intermediário' : 'Nível Avançado'}
-                </Badge>
-                <h3 className="text-xl font-bold text-slate-900">{selectedCourse.title}</h3>
-                <p className="text-xs text-slate-500 mt-1">Autor: {selectedCourse.authorName} • Categoria: {selectedCourse.categoryName || 'Corporativo'}</p>
-              </div>
-              <button
-                onClick={() => setSelectedCourse(null)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
-              >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-
-            {resolveMediaUrl(selectedCourse.thumbnailUrl) && (
-              <img
-                src={resolveMediaUrl(selectedCourse.thumbnailUrl)}
-                alt={selectedCourse.title}
-                className="w-full h-44 rounded-lg object-cover shadow-xs"
-              />
-            )}
-
-            <div className="bg-slate-50 p-4 rounded-lg">
-              <DescriptionRenderer content={selectedCourse.description} />
-            </div>
-
-            {activeUserCourse && (
-              <div className="p-4 bg-blue-50/60 border border-blue-100 rounded-lg space-y-2">
-                <div className="flex items-center justify-between text-sm">
-                  <span className="font-medium text-slate-700">
-                    Seu Progresso: {activeUserCourse.completedLessons} de {activeUserCourse.totalLessons} módulos
-                  </span>
-                  <span className="font-bold text-blue-700">{activeUserCourse.progressPercentage}%</span>
-                </div>
-                <ProgressBar value={activeUserCourse.progressPercentage} />
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-3 text-center">
-              <div className="p-3 bg-blue-50 rounded-lg">
-                <span className="block text-xl font-bold text-blue-700">{selectedCourse.totalLessons}</span>
-                <span className="text-xs text-blue-600">Módulos / Lições</span>
-              </div>
-              <div className="p-3 bg-green-50 rounded-lg">
-                <span className="block text-xl font-bold text-green-700">+{selectedCourse.totalXp} XP</span>
-                <span className="text-xs text-green-600">Recompensa Total</span>
-              </div>
-            </div>
-
-            {lessonFeedback && (
-              <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-xs font-medium text-green-800">
-                {lessonFeedback}
-              </div>
-            )}
-
-            <div className="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-slate-100">
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => window.open('/training', '_blank')}
-                >
-                  Abrir em Guia Externa <ExternalLink className="w-3.5 h-3.5 ml-1.5" />
-                </Button>
-                {isAdmin && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setShowAssignUsersModal(true)}
-                  >
-                    <Users className="w-3.5 h-3.5 mr-1.5" /> Vincular Usuários em Massa
-                  </Button>
-                )}
-              </div>
-              <div className="flex gap-2">
-                <Button variant="outline" onClick={() => setSelectedCourse(null)}>
-                  Fechar
-                </Button>
-                {(!activeUserCourse || !activeUserCourse.isCompleted) && (
-                  <Button
-                    disabled={isAdvancingLesson}
-                    onClick={() => handleAdvanceLesson(selectedCourse)}
-                  >
-                    {isAdvancingLesson
-                      ? 'Registrando...'
-                      : activeUserCourse
-                      ? 'Concluir Próximo Módulo (+15 XP)'
-                      : 'Iniciar e Concluir 1º Módulo (+15 XP)'}
-                  </Button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal: Criar Quiz / Atividade Manualmente com Múltiplas Questões (Admin) */}
+      {/* Modal: Criar Quiz / Atividade Manualmente com MÃºltiplas QuestÃµes (Admin) */}
       {showManualModal && isAdmin && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <Card className="w-full max-w-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
@@ -1132,23 +654,23 @@ export default function Training() {
               <div>
                 <h3 className="text-lg font-bold text-slate-900">Criar Novo Quiz Manualmente</h3>
                 <p className="text-xs text-slate-500">
-                  Cadastre múltiplas perguntas e marque a alternativa correta para cada questão
+                  Cadastre mÃºltiplas perguntas e marque a alternativa correta para cada questÃ£o
                 </p>
               </div>
               <button onClick={() => setShowManualModal(false)} className="text-slate-400 hover:text-slate-700 text-lg">
-                ✕
+                <X className="w-5 h-5" />
               </button>
             </div>
             <form
               onSubmit={async (e) => {
                 e.preventDefault()
-                const lvlNum = technicalLevel === 'Iniciante' ? 0 : technicalLevel === 'Intermediário' ? 1 : 2
+                const lvlNum = technicalLevel === 'Iniciante' ? 0 : technicalLevel === 'IntermediÃ¡rio' ? 1 : 2
                 const kbMeta = kbSources.find((k) => k.title === knowledgeBase)
                 try {
                   const created = await quizzesApi.create(
                     {
                       title: manualTitle.trim() || `Quiz: ${knowledgeBase}`,
-                      description: manualDesc.trim() || `Avaliação técnica sobre ${knowledgeBase}`,
+                      description: manualDesc.trim() || `AvaliaÃ§Ã£o tÃ©cnica sobre ${knowledgeBase}`,
                       category: kbMeta?.categoryTag || 'Geral',
                       modality: activityType,
                       sourceTitle: knowledgeBase,
@@ -1181,13 +703,13 @@ export default function Training() {
             >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Título do Quiz *</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">TÃ­tulo do Quiz *</label>
                   <input
                     type="text"
                     required
                     value={manualTitle}
                     onChange={(e) => setManualTitle(e.target.value)}
-                    placeholder="Ex.: Quiz de Segurança e LGPD"
+                    placeholder="Ex.: Quiz de SeguranÃ§a e LGPD"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                   />
                 </div>
@@ -1203,13 +725,13 @@ export default function Training() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Descrição / Instruções *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">DescriÃ§Ã£o / InstruÃ§Ãµes *</label>
                 <textarea
                   rows={2}
                   required
                   value={manualDesc}
                   onChange={(e) => setManualDesc(e.target.value)}
-                  placeholder="Objetivo técnico e orientações para responder o quiz..."
+                  placeholder="Objetivo tÃ©cnico e orientaÃ§Ãµes para responder o quiz..."
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -1237,7 +759,7 @@ export default function Training() {
                 {manualQuestions.map((mq, qIdx) => (
                   <div key={qIdx} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-blue-700">Questão #{qIdx + 1}</span>
+                      <span className="text-xs font-bold text-blue-700">QuestÃ£o #{qIdx + 1}</span>
                       {manualQuestions.length > 1 && (
                         <button
                           type="button"
@@ -1246,7 +768,7 @@ export default function Training() {
                           }
                           className="text-xs text-red-600 hover:underline"
                         >
-                          Remover questão
+                          Remover questÃ£o
                         </button>
                       )}
                     </div>
@@ -1265,7 +787,7 @@ export default function Training() {
                     />
                     <div className="space-y-2">
                       <p className="text-[11px] text-slate-500">
-                        Preencha as alternativas e marque o botão de rádio na alternativa correta:
+                        Preencha as alternativas e marque o botÃ£o de rÃ¡dio na alternativa correta:
                       </p>
                       {mq.options.map((opt, oIdx) => (
                         <div key={oIdx} className="flex items-center gap-2">
@@ -1298,7 +820,7 @@ export default function Training() {
                               )
                             }}
                             placeholder={`Alternativa ${String.fromCharCode(65 + oIdx)}${
-                              mq.correctIndex === oIdx ? ' (Correta ✓)' : ''
+                              mq.correctIndex === oIdx ? ' (Correta)' : ''
                             }`}
                             className={`flex-1 px-3 py-1.5 text-xs border rounded-lg ${
                               mq.correctIndex === oIdx
@@ -1337,12 +859,12 @@ export default function Training() {
                     {activeQuizModal.modality}
                   </span>
                   <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                    Nível {activeQuizModal.levelLabel} • +{activeQuizModal.xpAmount} XP
+                    NÃ­vel {activeQuizModal.levelLabel} â€¢ +{activeQuizModal.xpAmount} XP
                   </span>
                 </div>
                 <h3 className="text-xl font-bold text-slate-900">{activeQuizModal.title}</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Base de referência: <strong>{activeQuizModal.sourceTitle}</strong> • {activeQuizModal.questions.length} questões
+                  Base de referÃªncia: <strong>{activeQuizModal.sourceTitle}</strong> â€¢ {activeQuizModal.questions.length} questÃµes
                 </p>
               </div>
               <button
@@ -1375,12 +897,12 @@ export default function Training() {
                     {quizResult.totalQuestions} acertos)
                   </h4>
                   <p className="text-sm font-semibold">
-                    Você recebeu <strong>+{quizResult.xpEarned} XP</strong> no Ranking e nas suas Estatísticas!
+                    Seus <strong>+{quizResult.xpEarned} NexPoints</strong> foram registrados e serÃ£o creditados apÃ³s aprovaÃ§Ã£o do Administrador!
                   </p>
                 </div>
 
                 <div className="space-y-3">
-                  <h5 className="text-sm font-bold text-slate-900">Gabarito Detalhado das Questões:</h5>
+                  <h5 className="text-sm font-bold text-slate-900">Gabarito Detalhado das QuestÃµes:</h5>
                   {quizResult.questionResults.map((qr, idx) => (
                     <div
                       key={qr.questionId || idx}
@@ -1431,7 +953,7 @@ export default function Training() {
                 {activeQuizModal.questions.map((q, qIdx) => (
                   <div key={q.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                     <p className="font-bold text-slate-900 text-sm">
-                      <span className="text-blue-600 mr-1.5">Questão {qIdx + 1}:</span>
+                      <span className="text-blue-600 mr-1.5">QuestÃ£o {qIdx + 1}:</span>
                       {q.questionText}
                     </p>
 
@@ -1446,7 +968,7 @@ export default function Training() {
                             [q.id]: { text: e.target.value },
                           }))
                         }
-                        placeholder="Digite sua resposta técnica detalhada..."
+                        placeholder="Digite sua resposta tÃ©cnica detalhada..."
                         className="w-full p-3 text-sm border border-slate-300 rounded-lg bg-white"
                       />
                     ) : (
@@ -1474,8 +996,8 @@ export default function Training() {
                                 {opt.optionText}
                               </span>
                               {isAdmin && opt.isCorrect && (
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 shrink-0 ml-2">
-                                  Gabarito Admin ✓
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 shrink-0 ml-2 inline-flex items-center gap-1">
+                                  <CheckCircle2 className="w-3 h-3" /> Gabarito Admin
                                 </span>
                               )}
                             </button>
@@ -1495,7 +1017,7 @@ export default function Training() {
                           variant="outline"
                           onClick={() => setShowAssignUsersModal(true)}
                         >
-                          <Users className="w-3.5 h-3.5 mr-1.5" /> Vincular Usuários em Massa
+                          <Users className="w-3.5 h-3.5 mr-1.5" /> Vincular UsuÃ¡rios em Massa
                         </Button>
                         <Button
                           size="sm"
@@ -1514,7 +1036,7 @@ export default function Training() {
                               await quizzesApi.delete(activeQuizModal.id, token || undefined)
                               await loadQuizzes()
                               setActiveQuizModal(null)
-                              showToast('Quiz excluído!', { type: 'info', subtitle: activeQuizModal.title })
+                              showToast('Quiz excluÃ­do!', { type: 'info', subtitle: activeQuizModal.title })
                             } catch {
                               setActiveQuizModal(null)
                             }
@@ -1549,18 +1071,18 @@ export default function Training() {
         </div>
       )}
 
-      {/* Modal: Vincular Usuários em Massa (Admin) */}
+      {/* Modal: Vincular UsuÃ¡rios em Massa (Admin) */}
       {showAssignUsersModal && isAdmin && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <Card className="w-full max-w-md p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-lg font-bold text-slate-900">Vincular Usuários em Massa</h3>
+              <h3 className="text-lg font-bold text-slate-900">Vincular UsuÃ¡rios em Massa</h3>
               <button onClick={() => setShowAssignUsersModal(false)} className="text-slate-400 hover:text-slate-700">
-                ✕
+                <X className="w-5 h-5" />
               </button>
             </div>
             <p className="text-xs text-slate-500">
-              Selecione os colaboradores que receberão esta atividade obrigatória em sua trilha:
+              Selecione os colaboradores que receberÃ£o esta atividade obrigatÃ³ria:
             </p>
             <div className="max-h-60 overflow-y-auto space-y-2">
               {allUsersList.map((u) => {
@@ -1616,10 +1138,10 @@ export default function Training() {
                         // fallback
                       }
                     }
-                    setAssignToast(`✅ ${targetIds.length} colaborador(es) vinculados com sucesso!`)
-                    showToast('Usuários vinculados em massa!', {
+                    setAssignToast(`${targetIds.length} colaborador(es) vinculados com sucesso!`)
+                    showToast('UsuÃ¡rios vinculados em massa!', {
                       type: 'success',
-                      subtitle: `${targetIds.length} colaborador(es) vinculados à atividade.`,
+                      subtitle: `${targetIds.length} colaborador(es) vinculados Ã  atividade.`,
                     })
                     setTimeout(() => {
                       setAssignToast(null)
@@ -1627,7 +1149,7 @@ export default function Training() {
                     }, 1500)
                   }}
                 >
-                  Confirmar Vínculo
+                  Confirmar VÃ­nculo
                 </Button>
               </div>
             </div>
@@ -1635,14 +1157,14 @@ export default function Training() {
         </div>
       )}
 
-      {/* Modal: Todos os Usuários do Ranking com Busca e Paginação */}
+      {/* Modal: Todos os UsuÃ¡rios do Ranking com Busca e PaginaÃ§Ã£o */}
       {showAllRankingModal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <Card className="w-full max-w-xl p-6 space-y-4 max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-lg font-bold text-slate-900">Ranking Completo de Usuários</h3>
+              <h3 className="text-lg font-bold text-slate-900">Ranking Completo de UsuÃ¡rios</h3>
               <button onClick={() => setShowAllRankingModal(false)} className="text-slate-400 hover:text-slate-700">
-                ✕
+                <X className="w-5 h-5" />
               </button>
             </div>
             <input
@@ -1668,7 +1190,6 @@ export default function Training() {
                       <span className="font-bold text-sm text-blue-600">#{entry.position}</span>
                       <div>
                         <p className="text-sm font-bold text-slate-900">{entry.userName}</p>
-                        <p className="text-xs text-slate-500">{entry.rankName}</p>
                       </div>
                     </div>
                     <span className="text-sm font-extrabold text-slate-900">{entry.totalXp} XP</span>
@@ -1685,11 +1206,11 @@ export default function Training() {
           <Card className="w-full max-w-2xl p-6 space-y-4 max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
-                <h3 className="text-lg font-bold text-slate-900">Todos os Emblemas Disponíveis</h3>
-                <p className="text-xs text-slate-500">Confira a descrição de como desbloquear cada conquista</p>
+                <h3 className="text-lg font-bold text-slate-900">Todos os Emblemas DisponÃ­veis</h3>
+                <p className="text-xs text-slate-500">Confira a descriÃ§Ã£o de como desbloquear cada conquista</p>
               </div>
               <button onClick={() => setShowAllBadgesModal(false)} className="text-slate-400 hover:text-slate-700">
-                ✕
+                <X className="w-5 h-5" />
               </button>
             </div>
             <div className="flex-1 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">

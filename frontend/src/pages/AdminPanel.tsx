@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
+import { Users, GraduationCap, CheckCircle2, Tag } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
-import { usersApi, caseStudiesApi, coursesApi, categoriesApi, healthApi } from '../services/api'
+import { usersApi, caseStudiesApi, quizzesApi, categoriesApi, healthApi } from '../services/api'
 import { useApi } from '../hooks/useApi'
 import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
@@ -12,7 +13,7 @@ export default function AdminPanel() {
 
   const { data: users } = useApi(() => usersApi.getAll(token || undefined), [token])
   const { data: pendingCases } = useApi(() => caseStudiesApi.getPending(token || undefined), [token])
-  const { data: courses } = useApi(() => coursesApi.getAll(token || undefined), [token])
+  const { data: quizzes } = useApi(() => quizzesApi.getAll(token || undefined), [token])
   const { data: categories } = useApi(() => categoriesApi.getAll(token || undefined), [token])
   const { data: health } = useApi(() => healthApi.check(), [token])
 
@@ -48,13 +49,13 @@ export default function AdminPanel() {
           <p className="text-xs text-amber-600 mt-1">Estudos de caso pendentes →</p>
         </Card>
 
-        <Card className="p-5 cursor-pointer hover:border-blue-300 transition-all" onClick={() => navigate('/admin/courses')}>
+        <Card className="p-5 cursor-pointer hover:border-blue-300 transition-all" onClick={() => navigate('/training')}>
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold text-slate-500 uppercase">Treinamentos</span>
+            <span className="text-xs font-semibold text-slate-500 uppercase">Atividades</span>
             <Badge variant="success">Catálogo</Badge>
           </div>
-          <p className="text-3xl font-bold text-slate-900">{courses?.length ?? 5}</p>
-          <p className="text-xs text-green-600 mt-1">Publicar ou editar cursos →</p>
+          <p className="text-3xl font-bold text-slate-900">{quizzes?.length ?? 0}</p>
+          <p className="text-xs text-green-600 mt-1">Criar ou gerenciar atividades →</p>
         </Card>
 
         <Card className="p-5 cursor-pointer hover:border-blue-300 transition-all" onClick={() => navigate('/admin/categories')}>
@@ -72,17 +73,17 @@ export default function AdminPanel() {
         <Card className="p-6 space-y-4">
           <h3 className="text-lg font-bold text-slate-900">Ações Rápidas de Gestão</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Button variant="outline" className="justify-start" onClick={() => navigate('/admin/users')}>
-              👥 Cadastrar Usuário
+            <Button variant="outline" className="justify-start gap-2" onClick={() => navigate('/admin/users')}>
+              <Users className="w-4 h-4 text-blue-600" /> Cadastrar Usuário
             </Button>
-            <Button variant="outline" className="justify-start" onClick={() => navigate('/admin/courses')}>
-              🎓 Novo Treinamento
+            <Button variant="outline" className="justify-start gap-2" onClick={() => navigate('/training')}>
+              <GraduationCap className="w-4 h-4 text-indigo-600" /> Nova Atividade
             </Button>
-            <Button variant="outline" className="justify-start" onClick={() => navigate('/admin/approvals')}>
-              ✅ Revisar Estudos de Caso
+            <Button variant="outline" className="justify-start gap-2" onClick={() => navigate('/admin/approvals')}>
+              <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Revisar Solicitações
             </Button>
-            <Button variant="outline" className="justify-start" onClick={() => navigate('/admin/categories')}>
-              🏷️ Gerenciar Categorias
+            <Button variant="outline" className="justify-start gap-2" onClick={() => navigate('/admin/categories')}>
+              <Tag className="w-4 h-4 text-amber-600" /> Gerenciar Categorias
             </Button>
           </div>
         </Card>

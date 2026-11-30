@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider } from './contexts/AuthContext'
 import { UserProvider } from './contexts/UserContext'
 import ProtectedRoute from './components/ProtectedRoute'
@@ -6,6 +6,7 @@ import Layout from './components/Layout'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import KnowledgeBase from './pages/KnowledgeBase'
+import Forum from './pages/Forum'
 import Processes from './pages/Processes'
 import Training from './pages/Training'
 import SubmitCaseStudy from './pages/SubmitCaseStudy'
@@ -15,7 +16,6 @@ import AdminPanel from './pages/AdminPanel'
 import UsersManagement from './pages/admin/UsersManagement'
 import ApprovalsManagement from './pages/admin/ApprovalsManagement'
 import CategoriesManagement from './pages/admin/CategoriesManagement'
-import CoursesManagement from './pages/admin/CoursesManagement'
 import BadgesManagement from './pages/admin/BadgesManagement'
 
 function App() {
@@ -38,6 +38,7 @@ function App() {
             >
               <Route index element={<Dashboard />} />
               <Route path="knowledge" element={<KnowledgeBase />} />
+              <Route path="forum" element={<Forum />} />
               <Route path="processes" element={<Processes />} />
               <Route path="training" element={<Training />} />
               <Route path="nexp" element={<NexP />} />
@@ -49,7 +50,7 @@ function App() {
               <Route path="admin" element={<ProtectedRoute requireAdmin><AdminPanel /></ProtectedRoute>} />
               <Route path="admin/users" element={<ProtectedRoute requireAdmin><UsersManagement /></ProtectedRoute>} />
               <Route path="admin/approvals" element={<ProtectedRoute requireAdmin><ApprovalsManagement /></ProtectedRoute>} />
-              <Route path="admin/courses" element={<ProtectedRoute requireAdmin><CoursesManagement /></ProtectedRoute>} />
+              <Route path="admin/courses" element={<Navigate to="/training" replace />} />
               <Route path="admin/nexp" element={<ProtectedRoute requireAdmin><NexP /></ProtectedRoute>} />
               <Route path="admin/badges" element={<ProtectedRoute requireAdmin><BadgesManagement /></ProtectedRoute>} />
               <Route path="admin/categories" element={<ProtectedRoute requireAdmin><CategoriesManagement /></ProtectedRoute>} />

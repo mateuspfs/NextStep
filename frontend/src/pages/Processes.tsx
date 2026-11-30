@@ -16,7 +16,6 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
-import { useUser } from '../contexts/UserContext'
 import { processesApi, categoriesApi } from '../services/api'
 import { getItemVote, toggleItemVote } from '../utils/nexpStore'
 import { showToast, showConfirm } from '../utils/toast'
@@ -122,7 +121,6 @@ const CHECKLIST_STORAGE_KEY = 'nextstep_process_checklists'
 
 export default function Processes() {
   const { user, token } = useAuth()
-  const { addXp } = useUser()
 
   const [categories, setCategories] = useState<string[]>(defaultCategories)
   const [selectedCategory, setSelectedCategory] = useState('Todos')
@@ -233,7 +231,10 @@ export default function Processes() {
   const handleCompleteProcessChecklist = async () => {
     if (!selectedProcess) return
     setProcessCompletedBanner(true)
-    await addXp(25)
+    showToast('Checklist concluído!', {
+      type: 'success',
+      subtitle: 'Execução operacional registrada com sucesso.',
+    })
   }
 
   const handleOpenEditProcess = (process: ProcessItem, e?: React.MouseEvent) => {
@@ -313,15 +314,14 @@ export default function Processes() {
           showToast('Processo publicado na Central!', { type: 'success', subtitle: created.title })
         } else {
           setSubmissionNotice(
-            `✅ Solicitação do processo "${created.title}" enviada para aprovação do Administrador! Ela já consta no Painel de Solicitações.`
+            `Solicitação do processo "${created.title}" enviada para aprovação do Administrador! Os NexPoints serão creditados após a aprovação.`
           )
           showToast('Solicitação de processo enviada!', {
             type: 'info',
-            subtitle: 'Aguardando aprovação do Administrador.',
+            subtitle: 'Aguardando aprovação do Administrador para liberação de NexPoints.',
           })
           setTimeout(() => setSubmissionNotice(null), 7000)
         }
-        await addXp(30)
       }
     } catch {
       const fallbackProcess: ProcessItem = {
@@ -603,16 +603,21 @@ export default function Processes() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault()
-                if (!newCategoryName.trim()) return
+                const trimmed = newCategoryName.trim()
+                if (!trimmed || isSaving) return
+                setIsSaving(true)
                 try {
-                  await categoriesApi.create({ name: newCategoryName.trim() }, token || undefined)
+                  await categoriesApi.create({ name: trimmed }, token || undefined)
                 } catch {
                   // fallback
+                } finally {
+                  setCategories((prev) => Array.from(new Set([...prev, trimmed])))
+                  setNewCategory(trimmed)
+                  setNewCategoryName('')
+                  setShowAddCategoryModal(false)
+                  setIsSaving(false)
+                  showToast('Categoria adicionada com sucesso!', { type: 'success', subtitle: trimmed })
                 }
-                setCategories((prev) => Array.from(new Set([...prev, newCategoryName.trim()])))
-                setNewCategory(newCategoryName.trim())
-                setNewCategoryName('')
-                setShowAddCategoryModal(false)
               }}
               className="space-y-4"
             >
@@ -631,7 +636,9 @@ export default function Processes() {
                 <Button type="button" variant="outline" onClick={() => setShowAddCategoryModal(false)}>
                   Cancelar
                 </Button>
-                <Button type="submit">Criar Categoria</Button>
+                <Button type="submit" disabled={isSaving}>
+                  {isSaving ? 'Criando...' : 'Criar Categoria'}
+                </Button>
               </div>
             </form>
           </Card>

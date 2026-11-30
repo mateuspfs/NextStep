@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { BookOpen, X } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { caseStudiesApi, categoriesApi } from '../services/api'
 import { useApi } from '../hooks/useApi'
@@ -20,7 +21,8 @@ const fallbackCategories = [
 
 export default function SubmitCaseStudy() {
   const navigate = useNavigate()
-  const { token } = useAuth()
+  const { user, token } = useAuth()
+  const isAdmin = user?.role === 'Admin'
   
   const { data: categories } = useApi(
     () => categoriesApi.getAll(token || undefined),
@@ -59,10 +61,15 @@ export default function SubmitCaseStudy() {
       )
 
       setSuccess(true)
-      showToast('Conteúdo publicado com sucesso!', {
-        type: 'success',
-        subtitle: `"${title}" já está disponível na Base Colaborativa.`,
-      })
+      showToast(
+        isAdmin ? 'Conteúdo publicado com sucesso!' : 'Conteúdo enviado para aprovação!',
+        {
+          type: 'success',
+          subtitle: isAdmin
+            ? `"${title}" já está disponível na Base Colaborativa.`
+            : `"${title}" foi encaminhado para análise do Administrador. Os NexPoints serão liberados após a aprovação.`,
+        }
+      )
       setTimeout(() => navigate('/knowledge'), 1800)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao enviar estudo de caso')
@@ -81,9 +88,13 @@ export default function SubmitCaseStudy() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
             </svg>
           </div>
-          <h2 className="text-2xl font-bold text-slate-900">Conteúdo Publicado com Sucesso!</h2>
+          <h2 className="text-2xl font-bold text-slate-900">
+            {isAdmin ? 'Conteúdo Publicado com Sucesso!' : 'Conteúdo Enviado para Aprovação!'}
+          </h2>
           <p className="text-slate-600">
-            Seu registro ({contentType === 1 ? 'Artigo' : contentType === 2 ? 'Erro Comum' : 'Estudo de Caso'}) já está disponível na Base de Conhecimento Colaborativa.
+            {isAdmin
+              ? `Seu registro (${contentType === 1 ? 'Artigo' : contentType === 2 ? 'Erro Comum' : 'Estudo de Caso'}) já está disponível na Base de Conhecimento Colaborativa.`
+              : `Seu registro (${contentType === 1 ? 'Artigo' : contentType === 2 ? 'Erro Comum' : 'Estudo de Caso'}) foi enviado para revisão do Administrador. Assim que aprovado, será publicado e seus NexPoints serão creditados.`}
           </p>
           <div className="pt-2">
             <Button onClick={() => navigate('/knowledge')}>Ir para a Base de Conhecimento</Button>
@@ -101,11 +112,13 @@ export default function SubmitCaseStudy() {
           <p className="text-sm text-slate-500 uppercase tracking-wide mb-1">Base de Conhecimento Colaborativa</p>
           <h1 className="text-3xl font-bold text-slate-900">Adicionar Novo Conteúdo</h1>
           <p className="text-slate-600 mt-1">
-            Publique Estudos de Caso, Artigos Técnicos ou Erros Comuns (publicação direta sem necessidade de aprovação prévia).
+            {isAdmin
+              ? 'Publique Estudos de Caso, Artigos Técnicos ou Erros Comuns diretamente na Base Colaborativa.'
+              : 'Envie Estudos de Caso, Artigos Técnicos ou Erros Comuns. Após aprovação do Administrador, o conteúdo é publicado e você recebe NexPoints.'}
           </p>
         </div>
         <Button type="button" variant="outline" onClick={() => setShowBestPractices(true)}>
-          📖 Boas Práticas & Modelos
+          <BookOpen className="w-4 h-4 mr-1.5" /> Boas Práticas & Modelos
         </Button>
       </div>
 
@@ -151,9 +164,9 @@ export default function SubmitCaseStudy() {
                 required
                 className="w-full px-4 py-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 bg-white"
               >
-                <option value={0}>📊 Estudo de Caso (Cenário real e resultados alcançados)</option>
-                <option value={1}>📄 Artigo Técnico (Guia conceitual, tutorial ou arquitetura)</option>
-                <option value={2}>⚠️ Erro Comum (Causa raiz e passo a passo de resolução)</option>
+                <option value={0}>Estudo de Caso (Cenário real e resultados alcançados)</option>
+                <option value={1}>Artigo Técnico (Guia conceitual, tutorial ou arquitetura)</option>
+                <option value={2}>Erro Comum (Causa raiz e passo a passo de resolução)</option>
               </select>
             </div>
             <div>
@@ -222,9 +235,11 @@ export default function SubmitCaseStudy() {
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <Card className="w-full max-w-2xl p-6 space-y-4 max-h-[88vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-lg font-bold text-slate-900">📖 Boas Práticas e Diferenciação de Tipos</h3>
+              <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                <BookOpen className="w-5 h-5 text-blue-600" /> Boas Práticas e Diferenciação de Tipos
+              </h3>
               <button onClick={() => setShowBestPractices(false)} className="text-slate-400 hover:text-slate-700">
-                ✕
+                <X className="w-5 h-5" />
               </button>
             </div>
             <div className="space-y-3 text-xs text-slate-700 leading-relaxed">

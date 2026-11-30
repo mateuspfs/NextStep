@@ -64,4 +64,37 @@ public class AuthController : ControllerBase
             return StatusCode(500, new { message = $"Erro interno ao autenticar: {ex.Message}" });
         }
     }
+
+    [HttpPost("forgot-password")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
+    {
+        try
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.Email))
+            {
+                return BadRequest(new { message = "Informe um e-mail corporativo válido." });
+            }
+
+            await _authService.RequestPasswordResetAsync(request.Email);
+            return Ok(new
+            {
+                message = "Solicitação registrada com sucesso! O administrador foi notificado e gerará sua nova senha temporária."
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Erro ao registrar solicitação de redefinição de senha para {Email}", request?.Email);
+            return StatusCode(500, new { message = "Erro interno ao solicitar redefinição de senha." });
+        }
+    }
+}
+
+public class ForgotPasswordRequest
+{
+    public string Email { get; set; } = string.Empty;
 }

@@ -14,11 +14,13 @@ public class UserRepository : Repository<User>, IUserRepository
 
     public async Task<User?> GetByEmailAsync(string email)
     {
-        return await _dbSet.FirstOrDefaultAsync(u => u.Email == email);
+        var normalized = (email ?? string.Empty).Trim().ToLower();
+        return await _dbSet.FirstOrDefaultAsync(u => u.Email.ToLower() == normalized);
     }
 
     public async Task<bool> EmailExistsAsync(string email)
     {
-        return await _dbSet.AnyAsync(u => u.Email == email);
+        var normalized = (email ?? string.Empty).Trim().ToLower();
+        return await _dbSet.AnyAsync(u => u.Email.ToLower() == normalized);
     }
 }

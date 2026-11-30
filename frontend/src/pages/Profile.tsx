@@ -3,12 +3,11 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Trophy, Zap, Flame, Crown, CheckCircle2, Clock, RefreshCw } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useUser } from '../contexts/UserContext'
-import { badgesApi, ranksApi, caseStudiesApi, usersApi, resolveMediaUrl, Badge as BadgeType, Rank as RankType, Content, UserBadge } from '../services/api'
+import { badgesApi, ranksApi, caseStudiesApi, usersApi, resolveMediaUrl, Badge as BadgeType, LeaderboardEntry, Content, UserBadge } from '../services/api'
 import { useApi } from '../hooks/useApi'
 import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
 import Badge from '../components/ui/Badge'
-import ProgressBar from '../components/ui/ProgressBar'
 import ImageUploadField from '../components/ui/ImageUploadField'
 import { showToast } from '../utils/toast'
 import { BadgeVisual } from './admin/BadgesManagement'
@@ -18,7 +17,7 @@ const PREFS_STORAGE_KEY = 'nextstep_user_preferences'
 export default function Profile() {
   const [searchParams] = useSearchParams()
   const { user, token, updateCurrentUser, logout } = useAuth()
-  const { stats, rank, badges: userBadges, courses: userCourses, isLoading, checkAndAwardBadges, showBadgeModal } = useUser()
+  const { stats, badges: userBadges, isLoading, checkAndAwardBadges, showBadgeModal } = useUser()
   const navigate = useNavigate()
 
   const { data: allBadges } = useApi<BadgeType[]>(
@@ -26,8 +25,8 @@ export default function Profile() {
     [token]
   )
 
-  const { data: allRanks } = useApi<RankType[]>(
-    () => ranksApi.getAll(token || undefined),
+  const { data: leaderboard } = useApi<LeaderboardEntry[]>(
+    () => ranksApi.getLeaderboard(token || undefined),
     [token]
   )
 
@@ -37,7 +36,8 @@ export default function Profile() {
   )
 
   const isAdmin = user?.role === 'Admin'
-  const [activeTab, setActiveTab] = useState<'overview' | 'badges' | 'courses' | 'submissions' | 'settings'>(
+  const userPosition = leaderboard?.find((entry) => entry.userId === user?.id)?.position
+  const [activeTab, setActiveTab] = useState<'overview' | 'badges' | 'submissions' | 'settings'>(
     user?.role === 'Admin' ? 'settings' : 'overview'
   )
   const [badgeFilter, setBadgeFilter] = useState<'all' | 'unlocked' | 'locked'>('all')
@@ -55,12 +55,13 @@ export default function Profile() {
   const [editEmail, setEditEmail] = useState(user?.email || '')
   const [editPhotoUrl, setEditPhotoUrl] = useState(user?.photoUrl || '')
   const [editPassword, setEditPassword] = useState('')
+  const [editConfirmPassword, setEditConfirmPassword] = useState('')
   const [isUpdatingProfile, setIsUpdatingProfile] = useState(false)
   const [profileError, setProfileError] = useState('')
 
   useEffect(() => {
     const tabParam = searchParams.get('tab')
-    if (tabParam && ['overview', 'badges', 'courses', 'submissions', 'settings'].includes(tabParam)) {
+    if (tabParam && ['overview', 'badges', 'submissions', 'settings'].includes(tabParam)) {
       setActiveTab(tabParam as typeof activeTab)
     }
   }, [searchParams])
@@ -98,9 +99,6 @@ export default function Profile() {
     )
   }
 
-  const completedCourses = userCourses.filter((c) => c.isCompleted)
-  const inProgressCourses = userCourses.filter((c) => !c.isCompleted)
-
   const handleSavePreferences = async (e: React.FormEvent) => {
     e.preventDefault()
     setProfileError('')
@@ -118,12 +116,19 @@ export default function Profile() {
       return
     }
 
+    if (editPassword.trim() && editPassword !== editConfirmPassword) {
+      setProfileError('A confirmação da nova senha não confere.')
+      return
+    }
+
     setIsUpdatingProfile(true)
 
-    localStorage.setItem(
-      PREFS_STORAGE_KEY,
-      JSON.stringify({ notifForum, notifProcesses, notifWeeklyReport })
-    )
+    if (!isAdmin) {
+      localStorage.setItem(
+        PREFS_STORAGE_KEY,
+        JSON.stringify({ notifForum, notifProcesses, notifWeeklyReport })
+      )
+    }
 
     try {
       if (user?.id && editFullName.trim() && editEmail.trim()) {
@@ -132,7 +137,7 @@ export default function Profile() {
           {
             fullName: editFullName.trim(),
             email: editEmail.trim(),
-            photoUrl: editPhotoUrl.trim() || undefined,
+            photoUrl: editPhotoUrl.trim(),
             password: editPassword.trim() || undefined,
           },
           token || undefined
@@ -144,6 +149,7 @@ export default function Profile() {
           mustChangePassword: updated.mustChangePassword ?? false,
         })
         setEditPassword('')
+        setEditConfirmPassword('')
       }
       setSavedSuccess(true)
       showToast('Perfil atualizado com sucesso!', {
@@ -186,10 +192,11 @@ export default function Profile() {
               {!isAdmin ? (
                 <div className="flex flex-wrap items-center gap-4 text-xs text-slate-200">
                   <span className="flex items-center gap-1.5 bg-white/10 px-3 py-1 rounded-full">
-                    <Trophy className="w-3.5 h-3.5 text-amber-400" /> Rank: <strong>{rank?.rankName || 'Bronze'}</strong>
+                    <Trophy className="w-3.5 h-3.5 text-amber-400" /> Posição:{' '}
+                    <strong>{userPosition ? `#${userPosition}` : '-'}</strong>
                   </span>
                   <span className="flex items-center gap-1.5 bg-white/10 px-3 py-1 rounded-full">
-                    <Zap className="w-3.5 h-3.5 text-blue-300" /> Nível: <strong>{stats?.currentLevel || 1}</strong>
+                    <Zap className="w-3.5 h-3.5 text-blue-300" /> XP: <strong>{stats?.totalXp || 0}</strong>
                   </span>
                   <span className="flex items-center gap-1.5 bg-white/10 px-3 py-1 rounded-full">
                     <Flame className="w-3.5 h-3.5 text-orange-400" /> Ofensiva: <strong>{stats?.currentStreak || 1} dias</strong>
@@ -238,7 +245,6 @@ export default function Profile() {
           : [
               { id: 'overview', label: 'Visão Geral & Carreira' },
               { id: 'badges', label: `Conquistas (${userBadges.length})` },
-              { id: 'courses', label: `Meus Treinamentos (${userCourses.length})` },
               { id: 'submissions', label: `Minhas Submissões (${mySubmissions?.length || 0})` },
               { id: 'settings', label: 'Conta & Preferências' },
             ]
@@ -268,9 +274,9 @@ export default function Profile() {
               <p className="text-xs text-blue-600 mt-1">Nível {stats?.currentLevel || 1} na plataforma</p>
             </Card>
             <Card className="p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase">Cursos Concluídos</p>
-              <p className="text-3xl font-bold text-slate-900 mt-1">{stats?.coursesCompleted || completedCourses.length}</p>
-              <p className="text-xs text-green-600 mt-1">{inProgressCourses.length} em andamento</p>
+              <p className="text-xs font-medium text-slate-500 uppercase">Atividades Concluídas</p>
+              <p className="text-3xl font-bold text-slate-900 mt-1">{stats?.activitiesCompleted || 0}</p>
+              <p className="text-xs text-green-600 mt-1">Quizzes e desafios finalizados</p>
             </Card>
             <Card className="p-5">
               <p className="text-xs font-medium text-slate-500 uppercase">Emblemas Desbloqueados</p>
@@ -278,66 +284,11 @@ export default function Profile() {
               <p className="text-xs text-purple-600 mt-1">De {allBadges?.length || 8} disponíveis</p>
             </Card>
             <Card className="p-5">
-              <p className="text-xs font-medium text-slate-500 uppercase">Recorde de Ofensiva</p>
-              <p className="text-3xl font-bold text-slate-900 mt-1">{stats?.longestStreak || 7} dias</p>
-              <p className="text-xs text-orange-600 mt-1">Atual: {stats?.currentStreak || 1} dias seguidos</p>
+              <p className="text-xs font-medium text-slate-500 uppercase">Posição no Ranking</p>
+              <p className="text-3xl font-bold text-slate-900 mt-1">{userPosition ? `#${userPosition}` : '-'}</p>
+              <p className="text-xs text-orange-600 mt-1">Ordenado por XP total</p>
             </Card>
           </div>
-
-          {/* Career Progression / Ranks */}
-          <Card className="p-6">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">Trilha de Evolução de Ranks</h3>
-                <p className="text-sm text-slate-500">Acumule XP completando treinamentos, documentando processos e ajudando colegas no Fórum.</p>
-              </div>
-              <Badge variant="info">Seu Rank: {rank?.rankName || 'Bronze'}</Badge>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 mt-4">
-              {(allRanks && allRanks.length > 0
-                ? allRanks
-                : [
-                    { id: '1', name: 'Bronze', minPoints: 0, maxPoints: 499, color: '#CD7F32', position: 1, description: 'Iniciante', iconUrl: '' },
-                    { id: '2', name: 'Prata', minPoints: 500, maxPoints: 1499, color: '#94A3B8', position: 2, description: 'Intermediário', iconUrl: '' },
-                    { id: '3', name: 'Ouro', minPoints: 1500, maxPoints: 3499, color: '#EAB308', position: 3, description: 'Experiente', iconUrl: '' },
-                    { id: '4', name: 'Platina', minPoints: 3500, maxPoints: 6999, color: '#38BDF8', position: 4, description: 'Engajado', iconUrl: '' },
-                    { id: '5', name: 'Diamante', minPoints: 7000, maxPoints: 9999, color: '#6366F1', position: 5, description: 'Especialista', iconUrl: '' },
-                    { id: '6', name: 'Lenda', minPoints: 10000, maxPoints: 999999, color: '#EF4444', position: 6, description: 'Referência', iconUrl: '' },
-                  ]
-              ).map((r) => {
-                const currentXp = stats?.totalXp || 0
-                const isCurrent = rank?.rankName === r.name || (currentXp >= r.minPoints && currentXp <= r.maxPoints)
-                const isUnlocked = currentXp >= r.minPoints
-                return (
-                  <div
-                    key={r.id}
-                    className={`p-4 rounded-xl border text-center transition-all ${
-                      isCurrent
-                        ? 'bg-blue-50 border-blue-500 ring-2 ring-blue-500/20 shadow-sm'
-                        : isUnlocked
-                        ? 'bg-white border-green-200'
-                        : 'bg-slate-50 border-slate-200 opacity-60'
-                    }`}
-                  >
-                    <div
-                      className="w-10 h-10 rounded-full mx-auto mb-2 flex items-center justify-center text-white font-bold text-sm shadow-sm"
-                      style={{ backgroundColor: r.color || '#3B82F6' }}
-                    >
-                      {r.position}º
-                    </div>
-                    <h4 className="font-bold text-slate-900 text-sm">{r.name}</h4>
-                    <p className="text-[11px] text-slate-500 mt-0.5">{r.minPoints}+ XP</p>
-                    {isCurrent && (
-                      <span className="inline-block mt-2 px-2 py-0.5 bg-blue-600 text-white text-[10px] font-bold rounded-full">
-                        ATUAL
-                      </span>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          </Card>
         </div>
       )}
 
@@ -538,46 +489,6 @@ export default function Profile() {
         )
       })()}
 
-      {/* Courses Tab */}
-      {activeTab === 'courses' && (
-        <div className="space-y-4">
-          {userCourses.length > 0 ? (
-            userCourses.map((uc) => (
-              <Card key={uc.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1 flex-1">
-                  <div className="flex items-center gap-2">
-                    <h4 className="font-bold text-slate-900">{uc.courseTitle}</h4>
-                    <Badge variant={uc.isCompleted ? 'success' : 'info'}>
-                      {uc.isCompleted ? 'Concluído' : 'Em Andamento'}
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-slate-500">
-                    {uc.completedLessons} de {uc.totalLessons} lições concluídas • Iniciado em{' '}
-                    {new Date(uc.startedAt).toLocaleDateString('pt-BR')}
-                  </p>
-                  <div className="pt-2 max-w-md">
-                    <ProgressBar value={uc.progressPercentage} />
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-sm font-bold text-slate-700">{uc.progressPercentage}%</span>
-                  <Button size="sm" variant="outline" onClick={() => navigate('/training')}>
-                    Ir para Treinamento
-                  </Button>
-                </div>
-              </Card>
-            ))
-          ) : (
-            <Card className="p-8 text-center">
-              <p className="text-slate-600 font-medium">Você ainda não iniciou nenhum treinamento.</p>
-              <Button className="mt-4" onClick={() => navigate('/training')}>
-                Explorar Treinamentos
-              </Button>
-            </Card>
-          )}
-        </div>
-      )}
-
       {/* Submissions Tab */}
       {activeTab === 'submissions' && (
         <div className="space-y-4">
@@ -629,9 +540,13 @@ export default function Profile() {
       {/* Settings Tab */}
       {activeTab === 'settings' && (
         <Card className="p-6 max-w-2xl">
-          <h3 className="text-lg font-bold text-slate-900 mb-1">Dados da Conta e Preferências</h3>
+          <h3 className="text-lg font-bold text-slate-900 mb-1">
+            {isAdmin ? 'Dados da Conta Administrativa' : 'Dados da Conta e Preferências'}
+          </h3>
           <p className="text-sm text-slate-500 mb-6">
-            Atualize seus dados cadastrais e personalize como recebe alertas da plataforma.
+            {isAdmin
+              ? 'Atualize seus dados cadastrais, foto de perfil e senha de acesso.'
+              : 'Atualize seus dados cadastrais e personalize como recebe alertas da plataforma.'}
           </p>
 
           <form onSubmit={handleSavePreferences} className="space-y-4">
@@ -697,49 +612,70 @@ export default function Profile() {
                   }`}
                 />
               </div>
+              {editPassword.trim() && (
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Confirmar Nova Senha *
+                  </label>
+                  <input
+                    type="password"
+                    minLength={8}
+                    required
+                    placeholder="Repita a nova senha"
+                    value={editConfirmPassword}
+                    onChange={(e) => setEditConfirmPassword(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              )}
             </div>
-            <label className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-200 cursor-pointer">
-              <div>
-                <p className="text-sm font-semibold text-slate-900">Alertas do Fórum e Erros Conhecidos</p>
-                <p className="text-xs text-slate-500">Notificar quando uma dúvida minha receber resposta ou solução validada</p>
-              </div>
-              <input
-                type="checkbox"
-                checked={notifForum}
-                onChange={(e) => setNotifForum(e.target.checked)}
-                className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500"
-              />
-            </label>
+            {!isAdmin && (
+              <>
+                <label className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-200 cursor-pointer">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">Alertas do Fórum e Erros Conhecidos</p>
+                    <p className="text-xs text-slate-500">Notificar quando uma dúvida minha receber resposta ou solução validada</p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={notifForum}
+                    onChange={(e) => setNotifForum(e.target.checked)}
+                    className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500"
+                  />
+                </label>
 
-            <label className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-200 cursor-pointer">
-              <div>
-                <p className="text-sm font-semibold text-slate-900">Atualizações na Central de Processos</p>
-                <p className="text-xs text-slate-500">Receber avisos quando processos operacionais forem homologados ou revisados</p>
-              </div>
-              <input
-                type="checkbox"
-                checked={notifProcesses}
-                onChange={(e) => setNotifProcesses(e.target.checked)}
-                className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500"
-              />
-            </label>
+                <label className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-200 cursor-pointer">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">Atualizações na Central de Processos</p>
+                    <p className="text-xs text-slate-500">Receber avisos quando processos operacionais forem homologados ou revisados</p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={notifProcesses}
+                    onChange={(e) => setNotifProcesses(e.target.checked)}
+                    className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500"
+                  />
+                </label>
 
-            <label className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-200 cursor-pointer">
-              <div>
-                <p className="text-sm font-semibold text-slate-900">Resumo Semanal de Evolução (XP & Ranking)</p>
-                <p className="text-xs text-slate-500">Receber resumo de desempenho e posição no ranking corporativo</p>
-              </div>
-              <input
-                type="checkbox"
-                checked={notifWeeklyReport}
-                onChange={(e) => setNotifWeeklyReport(e.target.checked)}
-                className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500"
-              />
-            </label>
+                <label className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-200 cursor-pointer">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">Resumo Semanal de Evolução (XP & Ranking)</p>
+                    <p className="text-xs text-slate-500">Receber resumo de desempenho e posição no ranking corporativo</p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={notifWeeklyReport}
+                    onChange={(e) => setNotifWeeklyReport(e.target.checked)}
+                    className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500"
+                  />
+                </label>
+              </>
+            )}
 
             {savedSuccess && (
-              <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-xs font-medium text-green-800">
-                ✅ Preferências salvas com sucesso!
+              <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-xs font-medium text-green-800 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-green-600 shrink-0" />
+                <span>Alterações salvas com sucesso!</span>
               </div>
             )}
 

@@ -22,7 +22,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useUser } from '../contexts/UserContext'
-import { processesApi, coursesApi, Course } from '../services/api'
+import { processesApi, quizzesApi, ranksApi, QuizDto, LeaderboardEntry } from '../services/api'
 import { getDashboardConfig, saveDashboardConfig, getItemVote } from '../utils/nexpStore'
 import { showToast } from '../utils/toast'
 import Card from '../components/ui/Card'
@@ -52,14 +52,15 @@ const defaultRecentProcesses: ProcessDetail[] = [
 
 export default function Dashboard() {
   const { user, token } = useAuth()
-  const { stats, rank, courses, isLoading } = useUser()
+  const { stats, isLoading } = useUser()
   const navigate = useNavigate()
   const isAdmin = user?.role === 'Admin'
 
   const [selectedProcess, setSelectedProcess] = useState<ProcessDetail | null>(null)
   const [allProcesses, setAllProcesses] = useState<ProcessDetail[]>(defaultRecentProcesses)
   const [recentProcesses, setRecentProcesses] = useState<ProcessDetail[]>(defaultRecentProcesses)
-  const [latestCourses, setLatestCourses] = useState<Course[]>([])
+  const [latestQuizzes, setLatestQuizzes] = useState<QuizDto[]>([])
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([])
 
   // Admin customization state
   const [dashConfig, setDashConfig] = useState(() => getDashboardConfig())
@@ -87,9 +88,15 @@ export default function Dashboard() {
       }
     }).catch(() => {})
 
-    coursesApi.getAll(token || undefined).then((cData) => {
-      if (mounted && cData) {
-        setLatestCourses(cData.slice(0, 5))
+    quizzesApi.getAll(token || undefined).then((qData) => {
+      if (mounted && qData) {
+        setLatestQuizzes(qData.slice(0, 5))
+      }
+    }).catch(() => {})
+
+    ranksApi.getLeaderboard(token || undefined).then((lb) => {
+      if (mounted && lb) {
+        setLeaderboard(lb)
       }
     }).catch(() => {})
 
@@ -101,7 +108,7 @@ export default function Dashboard() {
     return () => { mounted = false }
   }, [token, isAdmin])
 
-  const inProgressCourses = courses?.filter(uc => !uc.isCompleted).slice(0, 5) || []
+  const userPosition = leaderboard.find((e) => e.userId === user?.id)?.position
 
   // Featured process: uses Admin's manual selection if set, otherwise defaults to the latest registered process
   const featuredProcess =
@@ -121,7 +128,7 @@ export default function Dashboard() {
   // Most voted process/topic for suggestion modal
   const mostVotedProcess =
     [...allProcesses].sort(
-      (a, b) => getItemVote(String(b.id)).likes - getItemVote(String(a.id)).likes
+      (a, b) => getItemVote(`proc_${b.id}`).likes - getItemVote(`proc_${a.id}`).likes
     )[0] || featuredProcess
 
   if (isLoading) {
@@ -164,8 +171,8 @@ export default function Dashboard() {
                 <CheckCircle2 className="w-5 h-5 text-green-600" />
               </div>
               <div>
-                <p className="text-2xl font-bold text-slate-900">{stats.coursesCompleted}</p>
-                <p className="text-sm text-slate-500">Cursos Concluídos</p>
+                <p className="text-2xl font-bold text-slate-900">{stats.activitiesCompleted}</p>
+                <p className="text-sm text-slate-500">Atividades Concluídas</p>
               </div>
             </div>
           </Card>
@@ -230,72 +237,47 @@ export default function Dashboard() {
               <Button onClick={() => setSelectedProcess(featuredProcess)}>
                 Ver detalhes
               </Button>
-              <Button
-                variant="outline"
-                onClick={() => window.open('/processes', '_blank')}
-              >
-                Abrir em Nova Guia <ExternalLink className="w-3.5 h-3.5 ml-1.5" />
-              </Button>
             </div>
           </Card>
 
-          {/* Courses / Activities Section (5 items) */}
+          {/* Activities Section (5 items) */}
           <div>
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-semibold text-slate-900">
-                {isAdmin ? 'Últimas 5 Atividades Adicionadas' : 'Atividades em Andamento (Até 5)'}
+                {isAdmin ? 'Últimas 5 Atividades Adicionadas' : 'Atividades Disponíveis (Até 5)'}
               </h3>
               <Button variant="outline" size="sm" onClick={() => navigate('/training')}>
                 Ver tudo
                 <ExternalLink className="w-4 h-4 ml-1" />
               </Button>
             </div>
-            {isAdmin && latestCourses.length > 0 ? (
+            {latestQuizzes.length > 0 ? (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {latestCourses.slice(0, 5).map((course) => (
-                  <Card key={course.id} className="p-4 flex flex-col justify-between">
+                {latestQuizzes.slice(0, 5).map((quiz) => (
+                  <Card
+                    key={quiz.id}
+                    className="p-4 flex flex-col justify-between hover:border-blue-300 transition-all cursor-pointer"
+                    onClick={() => navigate('/training')}
+                  >
                     <div>
                       <div className="flex items-center justify-between mb-2">
-                        <Badge variant="info">{course.categoryName || 'Atividade'}</Badge>
-                        <span className="text-xs font-bold text-blue-600">+{course.totalXp} XP</span>
+                        <Badge variant="info">{quiz.level || 'Atividade'}</Badge>
+                        <span className="text-xs font-bold text-blue-600">+{quiz.xpAmount} NexP</span>
                       </div>
-                      <h4 className="font-semibold text-slate-900 mb-1 text-sm">{course.title}</h4>
-                      <p className="text-xs text-slate-500 line-clamp-2">{course.description}</p>
+                      <h4 className="font-semibold text-slate-900 mb-1 text-sm">{quiz.title}</h4>
+                      <p className="text-xs text-slate-500 line-clamp-2">{quiz.description}</p>
                     </div>
-                    <p className="text-[11px] text-slate-400 mt-3 pt-2 border-t border-slate-100">
-                      {course.totalLessons} etapas • Somente leitura no Dashboard
+                    <p className="text-[11px] text-slate-400 mt-3 pt-2 border-t border-slate-100 flex items-center gap-1.5">
+                      <BookOpen className="w-3.5 h-3.5 text-blue-500" />
+                      {quiz.questionsCount} questões disponíveis
                     </p>
-                  </Card>
-                ))}
-              </div>
-            ) : inProgressCourses.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {inProgressCourses.map((userCourse) => (
-                  <Card key={userCourse.id} className="p-4">
-                    <div className="flex items-center justify-between mb-3">
-                      <div className="w-10 h-10 bg-blue-50 rounded-lg flex items-center justify-center">
-                        <BookOpen className="w-5 h-5 text-blue-600" />
-                      </div>
-                      <span className="text-xs text-slate-500 uppercase">{userCourse.courseTitle.split(' ')[0]}</span>
-                    </div>
-                    <h4 className="font-semibold text-slate-900 mb-1">{userCourse.courseTitle}</h4>
-                    <p className="text-sm text-slate-500 mb-3">
-                      {userCourse.completedLessons} de {userCourse.totalLessons} lições
-                    </p>
-                    <div>
-                      <div className="flex items-center justify-between text-sm mb-1">
-                        <span className="text-slate-600">Progresso</span>
-                        <span className="font-medium text-slate-900">{userCourse.progressPercentage}%</span>
-                      </div>
-                      <ProgressBar value={userCourse.progressPercentage} />
-                    </div>
                   </Card>
                 ))}
               </div>
             ) : (
               <Card className="p-8 text-center">
-                <p className="text-slate-500">Nenhum curso em andamento</p>
-                <Button className="mt-4" onClick={() => navigate('/training')}>Explorar Cursos</Button>
+                <p className="text-slate-500">Nenhuma atividade disponível no momento</p>
+                <Button className="mt-4" onClick={() => navigate('/training')}>Ir para Atividades</Button>
               </Card>
             )}
           </div>
@@ -345,25 +327,25 @@ export default function Dashboard() {
             </div>
           </Card>
 
-          {/* User Rank (Apenas Usuário Comum) / Atalhos de Gestão (Admin) */}
-          {!isAdmin && rank ? (
+          {/* Posição no Ranking por XP (Apenas Usuário Comum) / Atalhos de Gestão (Admin) */}
+          {!isAdmin && stats ? (
             <Card className="p-6">
-              <h3 className="text-lg font-semibold text-slate-900 mb-4">Seu Rank</h3>
+              <h3 className="text-lg font-semibold text-slate-900 mb-4">Sua Posição no Ranking</h3>
               <div className="text-center">
-                <div className="w-16 h-16 mx-auto mb-3 bg-gradient-to-br from-yellow-400 to-yellow-600 rounded-full flex items-center justify-center">
+                <div className="w-16 h-16 mx-auto mb-3 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-full flex items-center justify-center">
                   <Award className="w-8 h-8 text-white" />
                 </div>
-                <h4 className="text-xl font-bold text-slate-900">{rank.rankName}</h4>
-                <p className="text-sm text-slate-500">{rank.currentPoints} pontos</p>
-                {stats && (
-                  <div className="mt-4">
-                    <div className="flex items-center justify-between text-sm mb-1">
-                      <span className="text-slate-600">Próximo nível</span>
-                      <span className="font-medium text-slate-900">{stats.xpToNextLevel} XP</span>
-                    </div>
-                    <ProgressBar value={stats.totalXp} max={stats.currentLevel * 100} />
+                <h4 className="text-2xl font-extrabold text-slate-900">
+                  {userPosition ? `${userPosition}º Lugar` : 'Sem posição'}
+                </h4>
+                <p className="text-sm text-slate-500 mt-1">{stats.totalXp} XP acumulados</p>
+                <div className="mt-4">
+                  <div className="flex items-center justify-between text-sm mb-1">
+                    <span className="text-slate-600">Próximo nível</span>
+                    <span className="font-medium text-slate-900">{stats.xpToNextLevel} XP</span>
                   </div>
-                )}
+                  <ProgressBar value={stats.totalXp} max={stats.currentLevel * 100} />
+                </div>
               </div>
             </Card>
           ) : isAdmin ? (
@@ -577,7 +559,7 @@ export default function Dashboard() {
               <div className="flex items-center justify-between">
                 <Badge variant="info">{mostVotedProcess.category || 'Processo'}</Badge>
                 <span className="text-xs font-bold text-emerald-700 inline-flex items-center gap-1">
-                  <ThumbsUp className="w-3.5 h-3.5" /> {getItemVote(String(mostVotedProcess.id)).likes} votos positivos
+                  <ThumbsUp className="w-3.5 h-3.5" /> {getItemVote(`proc_${mostVotedProcess.id}`).likes} votos positivos
                 </span>
               </div>
               <h4 className="font-bold text-slate-900">{mostVotedProcess.title}</h4>

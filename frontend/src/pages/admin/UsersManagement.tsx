@@ -37,6 +37,7 @@ interface User {
   role: 'Common' | 'Admin'
   nexPoints: number
   photoUrl?: string
+  passwordResetRequested?: boolean
   createdAt: string
 }
 
@@ -262,13 +263,22 @@ export default function UsersManagement() {
             fullName: newUser.fullName.trim(),
             email: newUser.email.trim(),
             password: newUser.password.trim() || undefined,
-            photoUrl: newUser.photoUrl.trim() || undefined,
+            photoUrl: newUser.photoUrl.trim(),
             role: newUser.role,
           },
           token || undefined
         )
       } else {
-        await usersApi.create(newUser, token || undefined)
+        await usersApi.create(
+          {
+            fullName: newUser.fullName.trim(),
+            email: newUser.email.trim(),
+            password: newUser.password.trim(),
+            photoUrl: newUser.photoUrl.trim() || undefined,
+            role: newUser.role,
+          },
+          token || undefined
+        )
       }
       setShowCreateModal(false)
       showToast(editingUser ? 'Usuário atualizado!' : 'Novo usuário cadastrado!', {
@@ -383,7 +393,7 @@ export default function UsersManagement() {
       // fallback notification
     }
     setReinforcementFeedback(
-      `✅ Nova atividade de fixação "Reforço Dirigido: ${insight.activityTitle}" criada com sucesso com base nas questões mais erradas!`
+      `Nova atividade de fixação "Reforço Dirigido: ${insight.activityTitle}" criada com sucesso com base nas questões mais erradas!`
     )
     setTimeout(() => setReinforcementFeedback(null), 5000)
   }
@@ -515,11 +525,21 @@ export default function UsersManagement() {
                         </div>
                       )}
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <h3 className="font-bold text-slate-900 text-base">{u.fullName}</h3>
                           <Badge variant={normalizeRole(u.role) === 'Admin' ? 'info' : 'default'}>
                             {normalizeRole(u.role) === 'Admin' ? 'Admin' : 'Comum'}
                           </Badge>
+                          {u.passwordResetRequested && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(u)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-300 hover:bg-amber-200 transition-colors"
+                              title="Clique para gerar uma nova senha temporária para este usuário"
+                            >
+                              <KeyRound className="w-3 h-3" /> Solicitou reset de senha
+                            </button>
+                          )}
                         </div>
                         <p className="text-xs text-slate-500">{u.email}</p>
                       </div>

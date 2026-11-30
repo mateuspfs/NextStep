@@ -171,10 +171,16 @@ export const authApi = {
         nexPoints?: number
         photoUrl?: string
         mustChangePassword?: boolean
+        passwordResetRequested?: boolean
       }
     }>('/auth/login', {
       method: 'POST',
       body: { email, password },
+    }),
+  forgotPassword: (email: string) =>
+    apiRequest<{ message: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: { email },
     }),
 }
 
@@ -187,6 +193,8 @@ export interface User {
   nexPoints: number
   photoUrl?: string
   mustChangePassword?: boolean
+  passwordResetRequested?: boolean
+  passwordResetRequestedAt?: string
   createdAt: string
 }
 
@@ -224,6 +232,7 @@ export interface CreateUserData {
   fullName: string
   email: string
   password: string
+  photoUrl?: string
   role: 'Common' | 'Admin'
 }
 
@@ -310,6 +319,7 @@ export interface QuizSubmissionResult {
   totalQuestions: number
   passed: boolean
   xpEarned: number
+  xpPendingApproval?: boolean
   questionResults: {
     questionId: string
     questionText: string
@@ -318,6 +328,19 @@ export interface QuizSubmissionResult {
     isCorrect: boolean
   }[]
   newlyAwardedBadges?: UserBadge[]
+}
+
+export interface PendingQuizXpApproval {
+  id: string
+  userId: string
+  userName: string
+  userEmail: string
+  quizTitle: string
+  scorePercentage: number
+  correctCount: number
+  totalQuestions: number
+  xpEarned: number
+  createdAt: string
 }
 
 export const quizzesApi = {
@@ -335,7 +358,11 @@ export const quizzesApi = {
       saveToDatabase?: boolean
     },
     token?: string
-  ) => apiRequest<QuizDto>('/quizzes/generate-ai', { method: 'POST', body: data, token }),
+  ) =>
+    apiRequest<QuizDto | { quiz: QuizDto; usedGemini: boolean; sourceMatched?: boolean }>(
+      '/quizzes/generate-ai',
+      { method: 'POST', body: data, token }
+    ),
   submit: (
     quizId: string,
     data: {
@@ -344,6 +371,18 @@ export const quizzesApi = {
     },
     token?: string
   ) => apiRequest<QuizSubmissionResult>(`/quizzes/${quizId}/submit`, { method: 'POST', body: data, token }),
+  getPendingXp: (token?: string) =>
+    apiRequest<PendingQuizXpApproval[]>('/quizzes/pending-xp', { token }),
+  approveAttemptXp: (logId: string, token?: string) =>
+    apiRequest<{ message: string; xpCredited: number }>(`/quizzes/attempts/${logId}/approve-xp`, {
+      method: 'POST',
+      token,
+    }),
+  rejectAttemptXp: (logId: string, token?: string) =>
+    apiRequest<{ message: string }>(`/quizzes/attempts/${logId}/reject-xp`, {
+      method: 'POST',
+      token,
+    }),
   assignUsers: (quizId: string, userIds: string[], token?: string) =>
     apiRequest<{ assignedCount: number; totalSelected: number }>(`/quizzes/${quizId}/assign`, {
       method: 'POST',

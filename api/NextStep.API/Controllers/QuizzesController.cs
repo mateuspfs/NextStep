@@ -88,7 +88,7 @@ public class QuizzesController : ControllerBase
     }
 
     [HttpPost]
-    [AllowAnonymous]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Create([FromBody] CreateQuizRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Title))
@@ -185,7 +185,7 @@ public class QuizzesController : ControllerBase
     }
 
     [HttpPost("generate-ai")]
-    [AllowAnonymous]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> GenerateWithAi([FromBody] GenerateAiQuizRequest request)
     {
         var topic = string.IsNullOrWhiteSpace(request.TopicTitle)
@@ -199,9 +199,14 @@ public class QuizzesController : ControllerBase
 
         // Busca o conteúdo real do documento na Base de Conhecimento / Processos para contextualizar o Gemini
         string sourceContent = string.Empty;
+        var topicLower = topic.ToLower();
         var matchedProcess = await _context.Processes
             .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Title.ToLower() == topic.ToLower());
+            .FirstOrDefaultAsync(p => p.Title.ToLower() == topicLower)
+            ?? await _context.Processes
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p => p.Title.ToLower().Contains(topicLower));
+
         if (matchedProcess != null)
         {
             sourceContent = $"{matchedProcess.Title}\n{matchedProcess.Subtitle}\n{Regex.Replace(matchedProcess.Description ?? string.Empty, "<[^>]+>", " ")}";
@@ -210,7 +215,11 @@ public class QuizzesController : ControllerBase
         {
             var matchedContent = await _context.Contents
                 .AsNoTracking()
-                .FirstOrDefaultAsync(c => c.Title.ToLower() == topic.ToLower());
+                .FirstOrDefaultAsync(c => c.Title.ToLower() == topicLower)
+                ?? await _context.Contents
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(c => c.Title.ToLower().Contains(topicLower));
+
             if (matchedContent != null)
             {
                 sourceContent = $"{matchedContent.Title}\n{matchedContent.Subtitle}\n{Regex.Replace(matchedContent.Description ?? string.Empty, "<[^>]+>", " ")}";
@@ -226,9 +235,10 @@ public class QuizzesController : ControllerBase
             level,
             questionCount: 4);
 
-        if (geminiQuestions != null && geminiQuestions.Count > 0)
+        var usedGemini = geminiQuestions != null && geminiQuestions.Count > 0;
+        if (usedGemini)
         {
-            generatedQuestions = geminiQuestions.Select(gq => new CreateQuizQuestionRequest
+            generatedQuestions = geminiQuestions!.Select(gq => new CreateQuizQuestionRequest
             {
                 QuestionText = gq.QuestionText,
                 Options = gq.Options.Select(o => new CreateQuizOptionRequest
@@ -260,7 +270,17 @@ public class QuizzesController : ControllerBase
                     : 0,
                 Questions = generatedQuestions
             };
-            return await Create(createReq);
+            var createdResult = await Create(createReq);
+            if (createdResult is OkObjectResult okRes && okRes.Value != null)
+            {
+                return Ok(new
+                {
+                    quiz = okRes.Value,
+                    usedGemini,
+                    sourceMatched = !string.IsNullOrWhiteSpace(sourceContent)
+                });
+            }
+            return createdResult;
         }
 
         return Ok(new
@@ -271,7 +291,8 @@ public class QuizzesController : ControllerBase
             modality,
             xpAmount = xp,
             level,
-            usedGemini = geminiQuestions != null && geminiQuestions.Count > 0,
+            usedGemini,
+            sourceMatched = !string.IsNullOrWhiteSpace(sourceContent),
             questions = generatedQuestions
         });
     }
@@ -407,7 +428,7 @@ public class QuizzesController : ControllerBase
             }
         }
 
-        var logPayload = JsonSerializer.Serialize(new
+        var fullLogPayload = JsonSerializer.Serialize(new
         {
             quizId = quiz.Id,
             quizTitle = quiz.Title,
@@ -418,21 +439,32 @@ public class QuizzesController : ControllerBase
             qaList = questionFeedback
         });
 
+        var safeLogPayload = fullLogPayload.Length <= 990
+            ? fullLogPayload
+            : JsonSerializer.Serialize(new
+            {
+                quizId = quiz.Id,
+                quizTitle = quiz.Title,
+                scorePercentage,
+                correctCount,
+                totalQuestions,
+                xpEarned
+            });
+
+        // NexPoints só serão creditados após aprovação do Administrador
         await _context.LearningLogs.AddAsync(new LearningLog
         {
             Id = Guid.NewGuid(),
             UserId = user.Id,
-            Action = "QUIZ_ATTEMPT",
-            Details = logPayload.Length > 990 ? logPayload.Substring(0, 990) : logPayload,
+            Action = "QUIZ_XP_PENDING",
+            Details = safeLogPayload,
             CreatedAt = DateTime.UtcNow
         });
 
         await _context.SaveChangesAsync();
 
         await _userStatsService.IncrementActivitiesCompletedAsync(user.Id);
-        await _userStatsService.AddXpAsync(user.Id, xpEarned);
 
-        // Emblemas são avaliados e atribuídos exclusivamente em background pelo BadgeSchedulerWorker
         return Ok(new
         {
             quizId = quiz.Id,
@@ -442,12 +474,120 @@ public class QuizzesController : ControllerBase
             totalQuestions,
             passed,
             xpEarned,
+            xpPendingApproval = true,
             questionResults = questionFeedback
         });
     }
 
+    [HttpGet("pending-xp")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> GetPendingXpApprovals()
+    {
+        var pendingLogs = await _context.LearningLogs
+            .Include(l => l.User)
+            .Where(l => l.Action == "QUIZ_XP_PENDING")
+            .OrderByDescending(l => l.CreatedAt)
+            .ToListAsync();
+
+        var items = new List<object>();
+        foreach (var log in pendingLogs)
+        {
+            string quizTitle = "Atividade Concluída";
+            int scorePercentage = 0;
+            int correctCount = 0;
+            int totalQuestions = 0;
+            int xpEarned = 0;
+
+            if (!string.IsNullOrWhiteSpace(log.Details))
+            {
+                try
+                {
+                    var doc = JsonSerializer.Deserialize<JsonElement>(log.Details);
+                    if (doc.TryGetProperty("quizTitle", out var qt)) quizTitle = qt.GetString() ?? quizTitle;
+                    if (doc.TryGetProperty("scorePercentage", out var sp)) scorePercentage = sp.GetInt32();
+                    if (doc.TryGetProperty("correctCount", out var cc)) correctCount = cc.GetInt32();
+                    if (doc.TryGetProperty("totalQuestions", out var tq)) totalQuestions = tq.GetInt32();
+                    if (doc.TryGetProperty("xpEarned", out var xp)) xpEarned = xp.GetInt32();
+                }
+                catch
+                {
+                    // ignore malformed json
+                }
+            }
+
+            items.Add(new
+            {
+                id = log.Id,
+                userId = log.UserId,
+                userName = log.User?.FullName ?? "Colaborador",
+                userEmail = log.User?.Email ?? string.Empty,
+                quizTitle,
+                scorePercentage,
+                correctCount,
+                totalQuestions,
+                xpEarned,
+                createdAt = log.CreatedAt
+            });
+        }
+
+        return Ok(items);
+    }
+
+    [HttpPost("attempts/{logId:guid}/approve-xp")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> ApproveAttemptXp(Guid logId)
+    {
+        var log = await _context.LearningLogs.FirstOrDefaultAsync(l => l.Id == logId);
+        if (log == null) return NotFound(new { message = "Solicitação de pontuação não encontrada." });
+        if (log.Action != "QUIZ_XP_PENDING")
+        {
+            return BadRequest(new { message = "Esta solicitação de pontuação já foi processada." });
+        }
+
+        int xpEarned = 0;
+        if (!string.IsNullOrWhiteSpace(log.Details))
+        {
+            try
+            {
+                var doc = JsonSerializer.Deserialize<JsonElement>(log.Details);
+                if (doc.TryGetProperty("xpEarned", out var xp)) xpEarned = xp.GetInt32();
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        log.Action = "QUIZ_XP_APPROVED";
+        await _context.SaveChangesAsync();
+
+        if (xpEarned > 0)
+        {
+            await _userStatsService.AddXpAsync(log.UserId, xpEarned);
+        }
+
+        return Ok(new { message = "NexPoints aprovados e creditados com sucesso!", xpCredited = xpEarned });
+    }
+
+    [HttpPost("attempts/{logId:guid}/reject-xp")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> RejectAttemptXp(Guid logId)
+    {
+        var log = await _context.LearningLogs.FirstOrDefaultAsync(l => l.Id == logId);
+        if (log == null) return NotFound(new { message = "Solicitação de pontuação não encontrada." });
+        if (log.Action != "QUIZ_XP_PENDING")
+        {
+            return BadRequest(new { message = "Esta solicitação de pontuação já foi processada." });
+        }
+
+        log.Action = "QUIZ_XP_REJECTED";
+        await _context.SaveChangesAsync();
+
+        return Ok(new { message = "Solicitação de NexPoints reprovada." });
+    }
+
     [HttpPost("{id:guid}/assign")]
-    [AllowAnonymous]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> AssignUsers(Guid id, [FromBody] AssignQuizUsersRequest request)
     {
         var quiz = await _context.Quizzes.Include(q => q.Activity).FirstOrDefaultAsync(q => q.Id == id);
@@ -480,11 +620,12 @@ public class QuizzesController : ControllerBase
     }
 
     [HttpGet("user-attempts/{userId:guid}")]
-    [AllowAnonymous]
+    [Authorize]
     public async Task<IActionResult> GetUserAttempts(Guid userId)
     {
+        var validActions = new[] { "QUIZ_ATTEMPT", "QUIZ_XP_PENDING", "QUIZ_XP_APPROVED", "QUIZ_XP_REJECTED" };
         var logs = await _context.LearningLogs
-            .Where(l => l.UserId == userId && l.Action == "QUIZ_ATTEMPT")
+            .Where(l => l.UserId == userId && validActions.Contains(l.Action))
             .OrderByDescending(l => l.CreatedAt)
             .Take(25)
             .ToListAsync();
@@ -513,7 +654,7 @@ public class QuizzesController : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
-    [AllowAnonymous]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Delete(Guid id)
     {
         var quiz = await _context.Quizzes

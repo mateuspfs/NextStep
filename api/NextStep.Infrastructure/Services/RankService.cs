@@ -92,7 +92,12 @@ public class RankService : IRankService
     public async Task<IEnumerable<LeaderboardEntryDto>> GetLeaderboardAsync(int top = 20)
     {
         var allStats = await _userStatsRepository.GetAllAsync();
+        var allUsers = (await _userRepository.GetAllAsync())
+            .Where(u => u.Role == UserRole.Common)
+            .ToDictionary(u => u.Id);
+
         var orderedStats = allStats
+            .Where(s => allUsers.ContainsKey(s.UserId))
             .OrderByDescending(s => s.TotalXp)
             .Take(top)
             .ToList();
@@ -101,19 +106,18 @@ public class RankService : IRankService
         for (int i = 0; i < orderedStats.Count; i++)
         {
             var stat = orderedStats[i];
-            var userRank = await _userRankRepository.GetByUserAsync(stat.UserId);
-            var user = await _userRepository.GetByIdAsync(stat.UserId);
+            var user = allUsers[stat.UserId];
 
             leaderboard.Add(new LeaderboardEntryDto
             {
                 UserId = stat.UserId,
-                UserName = user?.FullName ?? "Colaborador",
-                UserPhotoUrl = user?.PhotoUrl,
+                UserName = user.FullName,
+                UserPhotoUrl = user.PhotoUrl == "MUST_CHANGE_PWD" ? null : user.PhotoUrl,
                 TotalXp = stat.TotalXp,
                 CurrentLevel = stat.CurrentLevel,
                 Position = i + 1,
-                RankName = userRank?.Rank?.Name ?? "Bronze",
-                RankIconUrl = userRank?.Rank?.IconUrl ?? string.Empty
+                RankName = string.Empty,
+                RankIconUrl = string.Empty
             });
         }
 

@@ -35,6 +35,7 @@ public class StatsController : ControllerBase
     }
 
     [HttpPost("user/{userId:guid}/add-xp")]
+    [Authorize(Roles = "Admin")]
     public async Task<ActionResult<UserStatsDto>> AddXp(Guid userId, [FromBody] AddXpRequest request)
     {
         var stats = await _userStatsService.AddXpAsync(userId, request.Xp);

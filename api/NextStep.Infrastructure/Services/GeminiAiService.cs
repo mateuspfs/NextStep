@@ -14,7 +14,8 @@ namespace NextStep.Infrastructure.Services;
 
 public class GeminiAiService : IGeminiAiService
 {
-    private const string InteractionsEndpoint = "https://generativelanguage.googleapis.com/v1/interactions";
+    private const string InteractionsEndpoint = "https://generativelanguage.googleapis.com/v1beta/interactions";
+    private const string ApiRevisionHeader = "2026-05-20";
     private const string DefaultModel = "gemini-4-hydrogen";
 
     private readonly HttpClient _httpClient;
@@ -215,6 +216,7 @@ public class GeminiAiService : IGeminiAiService
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, InteractionsEndpoint);
             request.Headers.Add("x-goog-api-key", _apiKey);
+            request.Headers.Add("Api-Revision", ApiRevisionHeader);
             request.Content = new StringContent(
                 JsonSerializer.Serialize(payload, JsonOptions),
                 Encoding.UTF8,
@@ -246,7 +248,15 @@ public class GeminiAiService : IGeminiAiService
         using var doc = JsonDocument.Parse(jsonBody);
         var root = doc.RootElement;
 
-        // v1 Interactions API: steps[] -> trailing model_output -> content[] with type == "text"
+        // Campo direto output_text quando retornado na raiz
+        if (root.TryGetProperty("output_text", out var directOutput) && directOutput.ValueKind == JsonValueKind.String)
+        {
+            var directStr = directOutput.GetString();
+            if (!string.IsNullOrWhiteSpace(directStr))
+                return directStr;
+        }
+
+        // v1beta Interactions API: steps[] -> trailing model_output -> content[] with type == "text"
         if (root.TryGetProperty("steps", out var steps) && steps.ValueKind == JsonValueKind.Array)
         {
             var texts = new List<string>();

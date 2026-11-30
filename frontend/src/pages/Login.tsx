@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { X } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
+import { authApi } from '../services/api'
 import Button from '../components/ui/Button'
 
 export default function Login() {
@@ -13,6 +15,8 @@ export default function Login() {
   const [isLoading, setIsLoading] = useState(false)
   const [showForgotModal, setShowForgotModal] = useState(false)
   const [forgotEmail, setForgotEmail] = useState('')
+  const [forgotError, setForgotError] = useState('')
+  const [isSendingForgot, setIsSendingForgot] = useState(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -128,25 +132,46 @@ export default function Login() {
               <h3 className="text-lg font-bold text-slate-900">Recuperação de Senha</h3>
               <button
                 type="button"
-                onClick={() => setShowForgotModal(false)}
+                onClick={() => {
+                  setShowForgotModal(false)
+                  setForgotError('')
+                }}
                 className="text-slate-400 hover:text-slate-700"
               >
-                ✕
+                <X className="w-5 h-5" />
               </button>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Informe seu e-mail corporativo abaixo. Uma solicitação de senha temporária será enviada à Administração (ou verifique sua caixa de entrada corporativa).
+              Informe seu e-mail corporativo abaixo. Uma solicitação de senha temporária será registrada para a Administração gerar sua nova senha.
             </p>
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault()
-                setShowForgotModal(false)
-                setInfoMessage(
-                  `Solicitação de redefinição registrada para ${forgotEmail}. Um Administrador gerará sua nova senha temporária.`
-                )
+                if (isSendingForgot) return
+                setForgotError('')
+                setIsSendingForgot(true)
+                try {
+                  const res = await authApi.forgotPassword(forgotEmail.trim())
+                  setShowForgotModal(false)
+                  setInfoMessage(
+                    res.message ||
+                      `Solicitação de redefinição registrada para ${forgotEmail.trim()}. Um Administrador gerará sua nova senha temporária.`
+                  )
+                } catch (err) {
+                  setForgotError(
+                    err instanceof Error ? err.message : 'Erro ao solicitar redefinição de senha.'
+                  )
+                } finally {
+                  setIsSendingForgot(false)
+                }
               }}
               className="space-y-4"
             >
+              {forgotError && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">
+                  {forgotError}
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">E-mail Corporativo</label>
                 <input
@@ -162,10 +187,19 @@ export default function Login() {
                 <strong>Regras de Senha Padrão NextStep:</strong> Mínimo de 8 caracteres, contendo ao menos 1 letra maiúscula, 1 número e 1 caractere especial.
               </div>
               <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={() => setShowForgotModal(false)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setShowForgotModal(false)
+                    setForgotError('')
+                  }}
+                >
                   Cancelar
                 </Button>
-                <Button type="submit">Solicitar Redefinição</Button>
+                <Button type="submit" disabled={isSendingForgot}>
+                  {isSendingForgot ? 'Enviando...' : 'Solicitar Redefinição'}
+                </Button>
               </div>
             </form>
           </div>

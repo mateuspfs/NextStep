@@ -1,4 +1,4 @@
-// Shared storage & helpers for NexP Gamification, Redemptions, Daily Missions, Likes/Dislikes, and Admin Dashboard Customization
+// Shared storage & helpers for NexP Gamification, Redemptions, Product Categories, Likes/Dislikes, and Admin Dashboard Customization
 
 export interface NexPProduct {
   id: string
@@ -26,21 +26,20 @@ export interface NexPRedemption {
   createdAt: string
 }
 
-export interface DailyMission {
-  id: string
-  title: string
-  description: string
-  points: number
-  criteriaKey: string
-}
-
 const PRODUCTS_KEY = 'nextstep_nexp_products_v1'
+const PRODUCT_CATEGORIES_KEY = 'nextstep_nexp_product_categories_v1'
 const REDEMPTIONS_KEY = 'nextstep_nexp_redemptions_v1'
-const MISSIONS_KEY = 'nextstep_nexp_missions_v1'
-const COMPLETED_MISSIONS_KEY = 'nextstep_nexp_completed_missions_v1'
 const LIKES_KEY = 'nextstep_item_votes_v1'
 const DASHBOARD_CONFIG_KEY = 'nextstep_dashboard_config_v1'
 const ACTIVITY_INSIGHTS_KEY = 'nextstep_activity_insights_v1'
+
+export const defaultProductCategories: string[] = [
+  'Kits & Vestuário',
+  'Tecnologia',
+  'Educação',
+  'Experiências',
+  'Benefícios',
+]
 
 export const defaultNexPProducts: NexPProduct[] = [
   {
@@ -90,44 +89,6 @@ export const defaultNexPProducts: NexPProduct[] = [
   },
 ]
 
-export const defaultDailyMissions: DailyMission[] = [
-  {
-    id: 'mission-login',
-    title: 'Check-in Diário na Plataforma',
-    description: 'Realize seu acesso diário para manter sua ofensiva ativa e acompanhar novidades.',
-    points: 20,
-    criteriaKey: 'daily_login',
-  },
-  {
-    id: 'mission-process',
-    title: 'Revisar um Processo Operacional',
-    description: 'Abra e leia na íntegra qualquer documento homologado na Central de Processos.',
-    points: 35,
-    criteriaKey: 'read_process',
-  },
-  {
-    id: 'mission-kb',
-    title: 'Avaliar Conteúdo na Base Colaborativa',
-    description: 'Contribua com feedback (Like) em um Estudo de Caso, Artigo ou Erro Comum.',
-    points: 30,
-    criteriaKey: 'vote_kb',
-  },
-  {
-    id: 'mission-quiz',
-    title: 'Responder 1 Atividade de Fixação',
-    description: 'Conclua uma atividade técnica no Painel de Atividades com aproveitamento.',
-    points: 50,
-    criteriaKey: 'complete_activity',
-  },
-  {
-    id: 'mission-share',
-    title: 'Compartilhar Conhecimento ou Solução',
-    description: 'Publique um artigo, erro comum, estudo de caso ou responda no Fórum.',
-    points: 75,
-    criteriaKey: 'share_content',
-  },
-]
-
 export function getNexPProducts(): NexPProduct[] {
   try {
     const raw = localStorage.getItem(PRODUCTS_KEY)
@@ -163,9 +124,9 @@ export function saveNexPRedemptions(redemptions: NexPRedemption[]): void {
   localStorage.setItem(REDEMPTIONS_KEY, JSON.stringify(redemptions))
 }
 
-export function getDailyMissions(): DailyMission[] {
+export function getProductCategories(): string[] {
   try {
-    const raw = localStorage.getItem(MISSIONS_KEY)
+    const raw = localStorage.getItem(PRODUCT_CATEGORIES_KEY)
     if (raw) {
       const parsed = JSON.parse(raw)
       if (Array.isArray(parsed) && parsed.length > 0) return parsed
@@ -173,34 +134,12 @@ export function getDailyMissions(): DailyMission[] {
   } catch {
     // ignore
   }
-  localStorage.setItem(MISSIONS_KEY, JSON.stringify(defaultDailyMissions))
-  return defaultDailyMissions
+  localStorage.setItem(PRODUCT_CATEGORIES_KEY, JSON.stringify(defaultProductCategories))
+  return defaultProductCategories
 }
 
-export function saveDailyMissions(missions: DailyMission[]): void {
-  localStorage.setItem(MISSIONS_KEY, JSON.stringify(missions))
-}
-
-export function getCompletedMissionsToday(userId: string): string[] {
-  const today = new Date().toISOString().slice(0, 10)
-  try {
-    const raw = localStorage.getItem(`${COMPLETED_MISSIONS_KEY}_${userId}_${today}`)
-    if (raw) return JSON.parse(raw)
-  } catch {
-    // ignore
-  }
-  return []
-}
-
-export function markMissionCompletedToday(userId: string, missionId: string): string[] {
-  const today = new Date().toISOString().slice(0, 10)
-  const current = getCompletedMissionsToday(userId)
-  if (!current.includes(missionId)) {
-    const updated = [...current, missionId]
-    localStorage.setItem(`${COMPLETED_MISSIONS_KEY}_${userId}_${today}`, JSON.stringify(updated))
-    return updated
-  }
-  return current
+export function saveProductCategories(categories: string[]): void {
+  localStorage.setItem(PRODUCT_CATEGORIES_KEY, JSON.stringify(categories))
 }
 
 // Likes & Dislikes system for Processes and Knowledge Base items
@@ -220,16 +159,11 @@ export function getAllItemVotes(): Record<string, ItemVoteData> {
   return {}
 }
 
-export function getItemVote(itemId: string, defaultLikes = 8, defaultDislikes = 0): ItemVoteData {
+export function getItemVote(itemId: string, defaultLikes = 0, defaultDislikes = 0): ItemVoteData {
   const all = getAllItemVotes()
   if (all[itemId]) return all[itemId]
-  // Deterministic seed based on itemId characters
-  let hash = 0
-  for (let i = 0; i < itemId.length; i++) {
-    hash = (hash + itemId.charCodeAt(i)) % 19
-  }
   return {
-    likes: defaultLikes + hash,
+    likes: defaultLikes,
     dislikes: defaultDislikes,
     userVote: null,
   }

@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import {
   ClipboardList,
+  BookOpen,
+  GraduationCap,
   Gift,
   Zap,
   Calendar,
@@ -11,7 +13,18 @@ import {
   XCircle,
 } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
-import { processesApi, caseStudiesApi, usersApi, statsApi, resolveMediaUrl, ProcessDto, Content, User } from '../../services/api'
+import {
+  processesApi,
+  caseStudiesApi,
+  quizzesApi,
+  usersApi,
+  statsApi,
+  resolveMediaUrl,
+  ProcessDto,
+  Content,
+  User,
+  PendingQuizXpApproval,
+} from '../../services/api'
 import { getNexPRedemptions, saveNexPRedemptions, NexPRedemption } from '../../utils/nexpStore'
 import { showToast } from '../../utils/toast'
 import Card from '../../components/ui/Card'
@@ -19,9 +32,11 @@ import Button from '../../components/ui/Button'
 import Badge from '../../components/ui/Badge'
 import DescriptionRenderer from '../../components/ui/DescriptionRenderer'
 
+type RequestType = 'Processo' | 'Conteúdo' | 'Atividade (NexPoints)' | 'Recompensa NexP'
+
 interface UnifiedRequestItem {
   id: string
-  requestType: 'Processo' | 'Recompensa NexP'
+  requestType: RequestType
   status: 'Pending' | 'Approved' | 'Rejected'
   createdAt: string
   // User info
@@ -29,11 +44,17 @@ interface UnifiedRequestItem {
   userName: string
   userPhoto?: string
   userPoints: number
-  // Process payload
+  // Process / Content payload
   processTitle?: string
   processSubtitle?: string
   processDescription?: string
   processCategory?: string
+  // Quiz XP payload
+  quizTitle?: string
+  quizScore?: number
+  quizCorrect?: number
+  quizTotal?: number
+  quizXpEarned?: number
   // Product payload
   productTitle?: string
   productDescription?: string
@@ -46,12 +67,14 @@ export default function ApprovalsManagement() {
 
   const [pendingProcesses, setPendingProcesses] = useState<ProcessDto[]>([])
   const [allProcesses, setAllProcesses] = useState<ProcessDto[]>([])
+  const [pendingContents, setPendingContents] = useState<Content[]>([])
   const [allContents, setAllContents] = useState<Content[]>([])
+  const [pendingQuizXp, setPendingQuizXp] = useState<PendingQuizXpApproval[]>([])
   const [allUsers, setAllUsers] = useState<User[]>([])
   const [redemptions, setRedemptions] = useState<NexPRedemption[]>(() => getNexPRedemptions())
   const [loading, setLoading] = useState(true)
 
-  const [typeFilter, setTypeFilter] = useState<'Todos' | 'Processo' | 'Recompensa NexP'>('Todos')
+  const [typeFilter, setTypeFilter] = useState<'Todos' | RequestType>('Todos')
   const [statusFilter, setStatusFilter] = useState<'Pending' | 'Approved' | 'Rejected' | 'All'>('Pending')
   const [searchQuery, setSearchQuery] = useState('')
   const [page, setPage] = useState(1)
@@ -64,10 +87,12 @@ export default function ApprovalsManagement() {
   const loadAllData = useCallback(async () => {
     setLoading(true)
     try {
-      const [pendProcRes, allProcRes, contRes, usersRes] = await Promise.allSettled([
+      const [pendProcRes, allProcRes, pendContRes, contRes, pendXpRes, usersRes] = await Promise.allSettled([
         processesApi.getPending(token || undefined),
         processesApi.getAll(token || undefined),
+        caseStudiesApi.getPending(token || undefined),
         caseStudiesApi.getAdminAll(token || undefined),
+        quizzesApi.getPendingXp(token || undefined),
         usersApi.getAll(token || undefined),
       ])
 
@@ -77,8 +102,14 @@ export default function ApprovalsManagement() {
       if (allProcRes.status === 'fulfilled' && allProcRes.value) {
         setAllProcesses(allProcRes.value)
       }
+      if (pendContRes.status === 'fulfilled' && pendContRes.value) {
+        setPendingContents(pendContRes.value)
+      }
       if (contRes.status === 'fulfilled' && contRes.value) {
         setAllContents(contRes.value)
+      }
+      if (pendXpRes.status === 'fulfilled' && pendXpRes.value) {
+        setPendingQuizXp(pendXpRes.value)
       }
       if (usersRes.status === 'fulfilled' && usersRes.value) {
         setAllUsers(usersRes.value)
@@ -93,7 +124,7 @@ export default function ApprovalsManagement() {
     loadAllData()
   }, [loadAllData])
 
-  // Build unified requests list (Processes + NexP Redemptions), ordered from oldest to newest
+  // Build unified requests list (Processes + Contents + Quiz XP + NexP Redemptions), ordered from oldest to newest
   const unifiedList: UnifiedRequestItem[] = [
     ...pendingProcesses.map((p): UnifiedRequestItem => ({
       id: p.id,
@@ -103,7 +134,7 @@ export default function ApprovalsManagement() {
       userId: p.authorId,
       userName: p.author || 'Colaborador',
       userPhoto: p.authorPhoto,
-      userPoints: p.authorPoints ?? 250,
+      userPoints: p.authorPoints ?? 0,
       processTitle: p.title,
       processSubtitle: p.subtitle,
       processDescription: p.description,
@@ -119,12 +150,39 @@ export default function ApprovalsManagement() {
         userId: p.authorId,
         userName: p.author || 'Colaborador',
         userPhoto: p.authorPhoto,
-        userPoints: p.authorPoints ?? 450,
+        userPoints: p.authorPoints ?? 0,
         processTitle: p.title,
         processSubtitle: p.subtitle,
         processDescription: p.description,
         processCategory: p.category,
       })),
+    ...pendingContents.map((c): UnifiedRequestItem => ({
+      id: c.id,
+      requestType: 'Conteúdo',
+      status: 'Pending',
+      createdAt: c.createdAt || new Date().toISOString(),
+      userId: c.authorId,
+      userName: c.authorName || 'Colaborador',
+      userPoints: 0,
+      processTitle: c.title,
+      processSubtitle: c.subtitle || (c.type === 1 ? 'Artigo Técnico' : c.type === 2 ? 'Erro Comum' : 'Estudo de Caso'),
+      processDescription: c.description,
+      processCategory: c.categoryName || 'Base de Conhecimento',
+    })),
+    ...pendingQuizXp.map((q): UnifiedRequestItem => ({
+      id: q.id,
+      requestType: 'Atividade (NexPoints)',
+      status: 'Pending',
+      createdAt: q.createdAt || new Date().toISOString(),
+      userId: q.userId,
+      userName: q.userName || 'Colaborador',
+      userPoints: 0,
+      quizTitle: q.quizTitle,
+      quizScore: q.scorePercentage,
+      quizCorrect: q.correctCount,
+      quizTotal: q.totalQuestions,
+      quizXpEarned: q.xpEarned,
+    })),
     ...redemptions.map((r): UnifiedRequestItem => ({
       id: r.id,
       requestType: 'Recompensa NexP',
@@ -146,7 +204,7 @@ export default function ApprovalsManagement() {
     if (statusFilter !== 'All' && item.status !== statusFilter) return false
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase()
-      const target = `${item.userName} ${item.processTitle || ''} ${item.productTitle || ''} ${item.processCategory || ''}`.toLowerCase()
+      const target = `${item.userName} ${item.processTitle || ''} ${item.quizTitle || ''} ${item.productTitle || ''} ${item.processCategory || ''}`.toLowerCase()
       if (!target.includes(q)) return false
     }
     return true
@@ -186,9 +244,10 @@ export default function ApprovalsManagement() {
     try {
       if (item.requestType === 'Processo') {
         await processesApi.approve(item.id, token || undefined)
-        if (item.userId) {
-          await statsApi.addXp(item.userId, 50, token || undefined).catch(() => {})
-        }
+      } else if (item.requestType === 'Conteúdo') {
+        await caseStudiesApi.approve(item.id, token || undefined)
+      } else if (item.requestType === 'Atividade (NexPoints)') {
+        await quizzesApi.approveAttemptXp(item.id, token || undefined)
       } else {
         const updated = redemptions.map((r) =>
           r.id === item.id ? { ...r, status: 'Approved' as const } : r
@@ -202,7 +261,7 @@ export default function ApprovalsManagement() {
       setSelectedItem(null)
       showToast('Solicitação aprovada com sucesso!', {
         type: 'success',
-        subtitle: item.requestType === 'Processo' ? item.processTitle : item.productTitle,
+        subtitle: item.processTitle || item.quizTitle || item.productTitle,
       })
       await loadAllData()
     } finally {
@@ -215,6 +274,10 @@ export default function ApprovalsManagement() {
     try {
       if (item.requestType === 'Processo') {
         await processesApi.reject(item.id, token || undefined)
+      } else if (item.requestType === 'Conteúdo') {
+        await caseStudiesApi.reject(item.id, token || undefined)
+      } else if (item.requestType === 'Atividade (NexPoints)') {
+        await quizzesApi.rejectAttemptXp(item.id, token || undefined)
       } else {
         const updated = redemptions.map((r) =>
           r.id === item.id ? { ...r, status: 'Rejected' as const } : r
@@ -223,9 +286,9 @@ export default function ApprovalsManagement() {
         setRedemptions(updated)
       }
       setSelectedItem(null)
-      showToast('Solicitação aprovada com sucesso!', {
-        type: 'success',
-        subtitle: item.requestType === 'Processo' ? item.processTitle : item.productTitle,
+      showToast('Solicitação reprovada.', {
+        type: 'info',
+        subtitle: item.processTitle || item.quizTitle || item.productTitle,
       })
       await loadAllData()
     } finally {
@@ -271,7 +334,7 @@ export default function ApprovalsManagement() {
         />
 
         <div className="flex flex-wrap items-center gap-2">
-          {(['Todos', 'Processo', 'Recompensa NexP'] as const).map((t) => (
+          {(['Todos', 'Processo', 'Conteúdo', 'Atividade (NexPoints)', 'Recompensa NexP'] as const).map((t) => (
             <button
               key={t}
               onClick={() => {
@@ -283,14 +346,22 @@ export default function ApprovalsManagement() {
               }`}
             >
               {t === 'Todos' ? (
-                'Todos os Tipos'
+                'Todos'
               ) : t === 'Processo' ? (
                 <>
                   <ClipboardList className="w-3.5 h-3.5" /> Processos
                 </>
+              ) : t === 'Conteúdo' ? (
+                <>
+                  <BookOpen className="w-3.5 h-3.5" /> Conteúdos
+                </>
+              ) : t === 'Atividade (NexPoints)' ? (
+                <>
+                  <GraduationCap className="w-3.5 h-3.5" /> Atividades
+                </>
               ) : (
                 <>
-                  <Gift className="w-3.5 h-3.5" /> Recompensas NexP
+                  <Gift className="w-3.5 h-3.5" /> Recompensas
                 </>
               )}
             </button>
@@ -355,11 +426,17 @@ export default function ApprovalsManagement() {
 
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
                 <p className="text-xs font-bold text-slate-900 truncate">
-                  {item.requestType === 'Processo' ? item.processTitle : item.productTitle}
+                  {item.requestType === 'Processo' || item.requestType === 'Conteúdo'
+                    ? item.processTitle
+                    : item.requestType === 'Atividade (NexPoints)'
+                    ? item.quizTitle
+                    : item.productTitle}
                 </p>
                 <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                  {item.requestType === 'Processo'
-                    ? `${item.processCategory} • ${item.processSubtitle}`
+                  {item.requestType === 'Processo' || item.requestType === 'Conteúdo'
+                    ? `${item.processCategory} • ${item.processSubtitle} (+50 NexP ao aprovar)`
+                    : item.requestType === 'Atividade (NexPoints)'
+                    ? `Desempenho: ${item.quizScore}% (${item.quizCorrect}/${item.quizTotal}) • +${item.quizXpEarned} NexP`
                     : `Resgate de Produto • Custo: ${item.productCost} NexP`}
                 </p>
               </div>
@@ -466,7 +543,7 @@ export default function ApprovalsManagement() {
               </div>
 
               {/* Request Content Below */}
-              {selectedItem.requestType === 'Processo' ? (
+              {selectedItem.requestType === 'Processo' || selectedItem.requestType === 'Conteúdo' ? (
                 <div className="border border-slate-200 rounded-xl overflow-hidden">
                   <button
                     type="button"
@@ -475,7 +552,9 @@ export default function ApprovalsManagement() {
                   >
                     <div>
                       <span className="text-xs font-bold uppercase text-blue-600">
-                        Solicitação de Publicação de Processo
+                        {selectedItem.requestType === 'Processo'
+                          ? 'Solicitação de Publicação de Processo (+50 NexPoints ao aprovar)'
+                          : 'Solicitação de Publicação na Base de Conhecimento (+50 NexPoints ao aprovar)'}
                       </span>
                       <h4 className="text-base font-bold text-slate-900">{selectedItem.processTitle}</h4>
                     </div>
@@ -486,7 +565,7 @@ export default function ApprovalsManagement() {
                         </>
                       ) : (
                         <>
-                          <ChevronDown className="w-4 h-4" /> Expandir Processo
+                          <ChevronDown className="w-4 h-4" /> Expandir Detalhes
                         </>
                       )}
                     </span>
@@ -505,6 +584,19 @@ export default function ApprovalsManagement() {
                       </div>
                     </div>
                   )}
+                </div>
+              ) : selectedItem.requestType === 'Atividade (NexPoints)' ? (
+                <div className="p-4 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-2">
+                  <span className="text-xs font-bold uppercase text-indigo-700">
+                    Liberação de NexPoints por Atividade Concluída
+                  </span>
+                  <h4 className="text-base font-bold text-slate-900">{selectedItem.quizTitle}</h4>
+                  <p className="text-xs text-slate-700">
+                    Acertos: <strong>{selectedItem.quizCorrect}/{selectedItem.quizTotal}</strong> ({selectedItem.quizScore}%)
+                  </p>
+                  <p className="text-sm font-extrabold text-indigo-700 pt-1">
+                    Crédito pendente de aprovação: +{selectedItem.quizXpEarned} NexPoints
+                  </p>
                 </div>
               ) : (
                 <div className="p-4 rounded-xl border border-amber-200 bg-amber-50/40 flex flex-col sm:flex-row items-center gap-4">

@@ -8,7 +8,7 @@ namespace NextStep.Application.Interfaces.Services;
 public interface IUserService
 {
     Task<UserDto> CreateUserAsync(CreateUserRequest request);
-    Task<UserDto?> UpdateUserAsync(Guid id, UpdateUserRequest request);
+    Task<UserDto?> UpdateUserAsync(Guid id, UpdateUserRequest request, bool isAdminReset = false);
     Task<IEnumerable<UserDto>> GetAllUsersAsync();
     Task<UserDto?> GetUserByIdAsync(Guid id);
     Task<bool> DeleteUserAsync(Guid id);

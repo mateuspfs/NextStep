@@ -10,7 +10,7 @@ namespace NextStep.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Roles = "Admin")]
+[Authorize]
 public class UsersController : ControllerBase
 {
     private readonly IUserService _userService;
@@ -21,6 +21,7 @@ public class UsersController : ControllerBase
     }
 
     [HttpGet]
+    [Authorize(Roles = "Admin")]
     public async Task<ActionResult<IEnumerable<UserDto>>> GetAll()
     {
         var users = await _userService.GetAllUsersAsync();
@@ -30,12 +31,20 @@ public class UsersController : ControllerBase
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<UserDto>> GetById(Guid id)
     {
+        var currentUserId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        var isAdmin = User.IsInRole("Admin");
+        if (!isAdmin && (!Guid.TryParse(currentUserId, out var parsedId) || parsedId != id))
+        {
+            return Forbid();
+        }
+
         var user = await _userService.GetUserByIdAsync(id);
         if (user == null) return NotFound();
         return Ok(user);
     }
 
     [HttpPost]
+    [Authorize(Roles = "Admin")]
     public async Task<ActionResult<UserDto>> Create([FromBody] CreateUserRequest request)
     {
         try
@@ -50,15 +59,15 @@ public class UsersController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
-    [AllowAnonymous]
     public async Task<ActionResult<UserDto>> Update(Guid id, [FromBody] UpdateUserRequest request)
     {
         var currentUserId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
         var isAdmin = User.IsInRole("Admin");
+        var isSelf = Guid.TryParse(currentUserId, out var parsedId) && parsedId == id;
 
         if (!isAdmin)
         {
-            if (string.IsNullOrEmpty(currentUserId) || !Guid.TryParse(currentUserId, out var parsedId) || parsedId != id)
+            if (!isSelf)
             {
                 return Forbid();
             }
@@ -66,9 +75,12 @@ public class UsersController : ControllerBase
             request.Role = null;
         }
 
+        // Only force MustChangePassword when an Admin resets ANOTHER user's password
+        var isAdminReset = isAdmin && !isSelf && !string.IsNullOrWhiteSpace(request.Password);
+
         try
         {
-            var updated = await _userService.UpdateUserAsync(id, request);
+            var updated = await _userService.UpdateUserAsync(id, request, isAdminReset);
             if (updated == null) return NotFound();
             return Ok(updated);
         }
@@ -79,6 +91,7 @@ public class UsersController : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Delete(Guid id)
     {
         var result = await _userService.DeleteUserAsync(id);

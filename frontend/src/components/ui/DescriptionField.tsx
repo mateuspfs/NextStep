@@ -1,5 +1,19 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { uploadsApi } from '../../services/api'
+import {
+  ImagePlus,
+  Bold,
+  Italic,
+  Underline,
+  List,
+  ListOrdered,
+  Heading3,
+  Undo2,
+  Redo2,
+  RemoveFormatting,
+  AlertCircle,
+  Loader2,
+} from 'lucide-react'
+import { uploadsApi, resolveMediaUrl } from '../../services/api'
 import { useAuth } from '../../contexts/AuthContext'
 import ImageFullscreenModal from './ImageFullscreenModal'
 
@@ -14,51 +28,79 @@ interface DescriptionFieldProps {
   helperText?: string
 }
 
+function buildImageFigure(url: string, alt: string): string {
+  const safeSrc = resolveMediaUrl(url) || url
+  const safeAlt = (alt || 'Imagem').replace(/"/g, '&quot;')
+  return `<figure class="nextstep-img-block my-2.5 p-1 bg-slate-50 border border-slate-200 rounded-lg inline-block max-w-full text-center relative select-none" contenteditable="false" data-url="${url}"><img src="${safeSrc}" alt="${safeAlt}" class="max-h-64 max-w-full rounded-md object-contain mx-auto shadow-xs cursor-pointer hover:opacity-95" /><div class="mt-1 flex items-center justify-center gap-2"><button type="button" class="remove-img-btn text-[11px] text-red-600 hover:text-red-800 font-medium px-2 py-0.5 rounded hover:bg-red-50 transition-colors">Remover Imagem</button></div></figure><p><br></p>`
+}
+
 /**
- * Converte Markdown legado ou texto puro para HTML com imagens visuais.
+ * Converte Markdown legado, texto puro ou HTML salvo para HTML visual com blocos de imagem interativos.
  */
 function convertToVisualHtml(raw: string): string {
   if (!raw) return ''
 
-  // Se já for HTML com tags, mantém
   let html = raw
 
   // Converte Markdown ![alt](url) para figuras visuais interativas
   const mdImgRegex = /!\[([^\]]*)\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)/g
-  html = html.replace(mdImgRegex, (_, alt, url) => {
-    return `<figure class="nextstep-img-block my-2.5 p-1 bg-slate-50 border border-slate-200 rounded-lg inline-block max-w-full text-center relative select-none" contenteditable="false" data-url="${url}"><img src="${url}" alt="${alt || 'Imagem'}" class="max-h-64 max-w-full rounded-md object-contain mx-auto shadow-xs cursor-pointer hover:opacity-95" /><div class="mt-1 flex items-center justify-center gap-2"><button type="button" class="remove-img-btn text-[11px] text-red-600 hover:text-red-800 font-medium px-2 py-0.5 rounded hover:bg-red-50 transition-colors">Remover Imagem</button></div></figure><p><br></p>`
-  })
+  html = html.replace(mdImgRegex, (_, alt, url) => buildImageFigure(url, alt))
 
   // Se não tiver tags HTML estruturais, quebra linhas em parágrafos
   if (!/<[a-z][\s\S]*>/i.test(html)) {
     const lines = html.split('\n')
-    html = lines
-      .map((line) => (line.trim() ? `<p>${line}</p>` : '<p><br></p>'))
-      .join('')
+    html = lines.map((line) => (line.trim() ? `<p>${line}</p>` : '<p><br></p>')).join('')
+    return html
   }
 
-  return html
+  // Re-encapsula <img> soltos (que foram limpos ao salvar) em <figure class="nextstep-img-block">
+  // e resolve URLs relativas (/uploads/...) para a origem da API
+  const temp = document.createElement('div')
+  temp.innerHTML = html
+  const imgs = Array.from(temp.querySelectorAll('img'))
+  imgs.forEach((img) => {
+    const rawSrc = img.getAttribute('src') || ''
+    const resolvedSrc = resolveMediaUrl(rawSrc) || rawSrc
+    img.setAttribute('src', resolvedSrc)
+
+    if (!img.closest('figure.nextstep-img-block')) {
+      const wrapper = document.createElement('div')
+      wrapper.innerHTML = buildImageFigure(rawSrc, img.getAttribute('alt') || 'Imagem')
+      const figure = wrapper.firstElementChild
+      if (figure) {
+        img.replaceWith(figure)
+      }
+    }
+  })
+
+  return temp.innerHTML
 }
 
 /**
- * Limpa o HTML para salvar no banco (mantendo tags <img>, <p>, <b>, <i>, <ul>, etc.)
+ * Limpa o HTML para salvar no banco (mantendo tags <img>, <p>, <b>, <i>, <u>, <h3>, <ul>, <ol>, etc.)
  */
 function cleanHtmlForSaving(rawHtml: string): string {
   if (!rawHtml) return ''
 
-  // Cria um elemento temporário para limpar botões auxiliares do editor
   const temp = document.createElement('div')
   temp.innerHTML = rawHtml
+
+  // Remove scripts/iframes se existirem
+  temp.querySelectorAll('script, iframe, object, embed').forEach((el) => el.remove())
 
   // Remove botões de "Remover Imagem" que pertencem apenas à interface do editor
   const removeButtons = temp.querySelectorAll('.remove-img-btn')
   removeButtons.forEach((btn) => btn.parentElement?.remove())
 
-  // Transforma cada <figure class="nextstep-img-block"> em uma imagem limpa se necessário
+  // Transforma cada <figure class="nextstep-img-block"> em uma imagem limpa
   const figures = temp.querySelectorAll('figure.nextstep-img-block')
   figures.forEach((fig) => {
     const img = fig.querySelector('img')
     if (img) {
+      const originalUrl = fig.getAttribute('data-url')
+      if (originalUrl) {
+        img.setAttribute('src', originalUrl)
+      }
       fig.replaceWith(img)
     }
   })
@@ -130,14 +172,13 @@ export default function DescriptionField({
       }
     }
 
-    // Fallback: anexa ao final se não houver seleção válida
     editor.innerHTML += html
     notifyChange()
   }
 
   const handleUploadFile = async (file: File) => {
-    if (!file.type.startsWith('image/')) {
-      setUploadError('Apenas arquivos de imagem são permitidos.')
+    if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
+      setUploadError('Apenas imagens JPG, PNG, WEBP ou GIF são permitidas.')
       return
     }
 
@@ -147,9 +188,7 @@ export default function DescriptionField({
     try {
       const result = await uploadsApi.uploadImage(file, token || undefined)
       const altText = file.name ? file.name.replace(/\.[^/.]+$/, '') : 'Imagem'
-      
-      // Insere o card visual da imagem (sem caminho nem markdown visível para o usuário)
-      const imageBlock = `<figure class="nextstep-img-block my-2.5 p-1 bg-slate-50 border border-slate-200 rounded-lg inline-block max-w-full text-center relative select-none" contenteditable="false" data-url="${result.url}"><img src="${result.url}" alt="${altText}" class="max-h-64 max-w-full rounded-md object-contain mx-auto shadow-xs cursor-pointer hover:opacity-95" /><div class="mt-1 flex items-center justify-center gap-2"><button type="button" class="remove-img-btn text-[11px] text-red-600 hover:text-red-800 font-medium px-2 py-0.5 rounded hover:bg-red-50 transition-colors">Remover Imagem</button></div></figure><p><br></p>`
+      const imageBlock = buildImageFigure(result.url, altText)
       insertHtmlAtCursor(imageBlock)
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Falha ao enviar imagem')
@@ -161,20 +200,27 @@ export default function DescriptionField({
     }
   }
 
-  // Permite colar imagens diretamente com Ctrl + V
+  // Intercepta colagem: faz upload se for imagem, ou cola como texto limpo para evitar HTML/estilos quebrados
   const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
     const items = e.clipboardData?.items
-    if (!items) return
-
-    for (let i = 0; i < items.length; i++) {
-      if (items[i].type.indexOf('image') !== -1) {
-        const file = items[i].getAsFile()
-        if (file) {
-          e.preventDefault()
-          handleUploadFile(file)
-          return
+    if (items) {
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.indexOf('image') !== -1) {
+          const file = items[i].getAsFile()
+          if (file) {
+            e.preventDefault()
+            handleUploadFile(file)
+            return
+          }
         }
       }
+    }
+
+    const plainText = e.clipboardData?.getData('text/plain')
+    if (plainText !== undefined && plainText !== '') {
+      e.preventDefault()
+      document.execCommand('insertText', false, plainText)
+      notifyChange()
     }
   }
 
@@ -192,7 +238,6 @@ export default function DescriptionField({
   const handleEditorClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement
 
-    // Se clicou no botão "Remover Imagem"
     if (target.classList.contains('remove-img-btn')) {
       e.preventDefault()
       e.stopPropagation()
@@ -204,7 +249,6 @@ export default function DescriptionField({
       return
     }
 
-    // Se clicou na imagem para visualizar em tela cheia
     if (target.tagName === 'IMG') {
       const src = (target as HTMLImageElement).src
       if (src) {
@@ -213,26 +257,23 @@ export default function DescriptionField({
     }
   }
 
-  // Executa comandos de formatação básica
+  // Executa comandos de formatação
   const executeCommand = (command: string, arg?: string) => {
-    document.execCommand(command, false, arg)
     editorRef.current?.focus()
+    document.execCommand(command, false, arg)
     notifyChange()
   }
 
-  // Altura aproximada baseada nas linhas informadas
-  const minHeightStyle = { minHeight: `${Math.max(rows * 28, 100)}px` }
+  const minHeightStyle = { minHeight: `${Math.max(rows * 28, 110)}px` }
 
   return (
     <div className={`space-y-1.5 ${className}`}>
-      {/* Label */}
       {label && (
         <label className="block text-sm font-medium text-slate-700">
           {label} {required && <span className="text-red-500">*</span>}
         </label>
       )}
 
-      {/* Caixa do Editor com Toolbar */}
       <div
         className={`border rounded-lg bg-white overflow-hidden transition-all shadow-xs ${
           isDragging
@@ -240,14 +281,13 @@ export default function DescriptionField({
             : 'border-slate-200 focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500'
         }`}
       >
-        {/* Barra de Ferramentas Superior */}
-        <div className="flex items-center justify-between px-3 py-1.5 bg-slate-50 border-b border-slate-200 text-xs">
-          <div className="flex items-center gap-1.5">
-            {/* Input oculto de arquivo */}
+        {/* Barra de Ferramentas */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-slate-50 border-b border-slate-200 text-xs">
+          <div className="flex flex-wrap items-center gap-1">
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+              accept="image/png,image/jpeg,image/webp,image/gif"
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0]
@@ -255,7 +295,6 @@ export default function DescriptionField({
               }}
             />
 
-            {/* Botão de Inserir Imagem */}
             <button
               type="button"
               disabled={isUploading}
@@ -265,58 +304,110 @@ export default function DescriptionField({
             >
               {isUploading ? (
                 <>
-                  <svg className="w-3.5 h-3.5 animate-spin text-blue-600" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                  </svg>
-                  <span>Carregando imagem...</span>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                  <span>Enviando...</span>
                 </>
               ) : (
                 <>
-                  <svg className="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
-                    />
-                  </svg>
-                  <span>Inserir Imagem</span>
+                  <ImagePlus className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Imagem</span>
                 </>
               )}
             </button>
 
-            <span className="text-slate-300">|</span>
+            <span className="text-slate-300 mx-0.5">|</span>
 
-            {/* Formatações Rápidas */}
             <button
               type="button"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => executeCommand('bold')}
-              className="px-2 py-0.5 rounded font-bold hover:bg-slate-200 text-slate-700 transition-colors"
-              title="Negrito"
+              className="p-1.5 rounded hover:bg-slate-200 text-slate-700 transition-colors"
+              title="Negrito (Ctrl+B)"
             >
-              B
+              <Bold className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => executeCommand('italic')}
-              className="px-2 py-0.5 rounded italic font-serif hover:bg-slate-200 text-slate-700 transition-colors"
-              title="Itálico"
+              className="p-1.5 rounded hover:bg-slate-200 text-slate-700 transition-colors"
+              title="Itálico (Ctrl+I)"
             >
-              I
+              <Italic className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => executeCommand('underline')}
+              className="p-1.5 rounded hover:bg-slate-200 text-slate-700 transition-colors"
+              title="Sublinhado (Ctrl+U)"
+            >
+              <Underline className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => executeCommand('formatBlock', '<h3>')}
+              className="p-1.5 rounded hover:bg-slate-200 text-slate-700 transition-colors"
+              title="Subtítulo"
+            >
+              <Heading3 className="w-3.5 h-3.5" />
+            </button>
+
+            <span className="text-slate-300 mx-0.5">|</span>
+
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => executeCommand('insertUnorderedList')}
-              className="px-2 py-0.5 rounded hover:bg-slate-200 text-slate-700 transition-colors"
+              className="p-1.5 rounded hover:bg-slate-200 text-slate-700 transition-colors"
               title="Lista com marcadores"
             >
-              • Lista
+              <List className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => executeCommand('insertOrderedList')}
+              className="p-1.5 rounded hover:bg-slate-200 text-slate-700 transition-colors"
+              title="Lista numerada"
+            >
+              <ListOrdered className="w-3.5 h-3.5" />
+            </button>
+
+            <span className="text-slate-300 mx-0.5">|</span>
+
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => executeCommand('undo')}
+              className="p-1.5 rounded hover:bg-slate-200 text-slate-700 transition-colors"
+              title="Desfazer (Ctrl+Z)"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => executeCommand('redo')}
+              className="p-1.5 rounded hover:bg-slate-200 text-slate-700 transition-colors"
+              title="Refazer (Ctrl+Y)"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => executeCommand('removeFormat')}
+              className="p-1.5 rounded hover:bg-slate-200 text-slate-700 transition-colors"
+              title="Limpar formatação"
+            >
+              <RemoveFormatting className="w-3.5 h-3.5" />
             </button>
           </div>
 
           <span className="text-[11px] text-slate-500 hidden sm:inline">
-            Dica: Cole um print com Ctrl+V ou arraste uma foto
+            Cole prints (Ctrl+V) ou arraste imagens
           </span>
         </div>
 
@@ -337,16 +428,13 @@ export default function DescriptionField({
           onClick={handleEditorClick}
           style={minHeightStyle}
           data-placeholder={placeholder}
-          className="p-3.5 text-sm text-slate-800 leading-relaxed outline-none focus:outline-none empty:before:content-[attr(data-placeholder)] empty:before:text-slate-400 empty:before:pointer-events-none [&_p]:mb-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-1.5"
+          className="p-3.5 text-sm text-slate-800 leading-relaxed outline-none focus:outline-none empty:before:content-[attr(data-placeholder)] empty:before:text-slate-400 empty:before:pointer-events-none [&_p]:mb-1.5 [&_h3]:text-base [&_h3]:font-bold [&_h3]:mt-2 [&_h3]:mb-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-1.5"
         />
       </div>
 
-      {/* Erro no upload */}
       {uploadError && (
         <p className="text-xs text-red-600 flex items-center gap-1 mt-1">
-          <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
           {uploadError}
         </p>
       )}
@@ -355,7 +443,6 @@ export default function DescriptionField({
         <p className="text-xs text-slate-500 mt-0.5">{helperText}</p>
       )}
 
-      {/* Modal de tela cheia se o usuário clicar na imagem no editor */}
       <ImageFullscreenModal
         url={fullscreenImage}
         onClose={() => setFullscreenImage(null)}

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Outlet, useNavigate } from 'react-router-dom'
+import { AlertTriangle } from 'lucide-react'
 import Sidebar from './Sidebar'
 import Header from './Header'
 import { useAuth } from '../contexts/AuthContext'
@@ -9,6 +10,7 @@ import Button from './ui/Button'
 export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const { user, token, updateCurrentUser } = useAuth()
+  const isAdmin = user?.role === 'Admin'
   const navigate = useNavigate()
 
   const [showChangePwdModal, setShowChangePwdModal] = useState(false)
@@ -71,10 +73,10 @@ export default function Layout() {
       <Sidebar isOpen={sidebarOpen} onToggle={() => setSidebarOpen(!sidebarOpen)} />
       <div className="flex-1 flex flex-col overflow-hidden">
         <Header onOpenPasswordReset={() => setShowChangePwdModal(true)} />
-        {user?.mustChangePassword && (
+        {!isAdmin && user?.mustChangePassword && (
           <div className="bg-amber-50 border-b border-amber-200 px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 text-amber-900 text-sm">
-              <span className="text-lg">⚠️</span>
+              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
               <span>
                 <strong>Pendência de Segurança:</strong> Você está utilizando uma senha temporária gerada pela Administração. Redefina sua senha agora por uma senha pessoal exclusiva.
               </span>
@@ -85,7 +87,7 @@ export default function Layout() {
               </Button>
               <button
                 type="button"
-                onClick={() => navigate('/profile')}
+                onClick={() => navigate('/profile?tab=settings')}
                 className="text-xs font-medium text-amber-800 hover:underline px-2 py-1"
               >
                 Ir para Perfil

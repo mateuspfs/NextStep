@@ -35,20 +35,31 @@ public class AuthService : IAuthService
 
     public async Task<AuthResponse> RegisterAsync(RegisterRequest request)
     {
-        if (await _userRepository.EmailExistsAsync(request.Email))
+        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
+        if (await _userRepository.EmailExistsAsync(normalizedEmail))
         {
-            throw new InvalidOperationException("Email already registered");
+            throw new InvalidOperationException("E-mail já cadastrado.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Password) ||
+            request.Password.Length < 8 ||
+            !request.Password.Any(char.IsUpper) ||
+            !request.Password.Any(char.IsDigit) ||
+            !request.Password.Any(ch => !char.IsLetterOrDigit(ch)))
+        {
+            throw new InvalidOperationException("A senha deve ter no mínimo 8 caracteres, uma letra maiúscula, um número e um caractere especial.");
         }
 
         var user = new User
         {
             Id = Guid.NewGuid(),
-            FullName = request.FullName,
-            Email = request.Email,
+            FullName = request.FullName.Trim(),
+            Email = normalizedEmail,
             PasswordHash = _passwordService.HashPassword(request.Password),
-            PhotoUrl = request.PhotoUrl,
+            PhotoUrl = string.IsNullOrWhiteSpace(request.PhotoUrl) ? null : request.PhotoUrl.Trim(),
             Role = UserRole.Common,
-            NexPoints = 50,
+            NexPoints = 0,
+            MustChangePassword = false,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };
@@ -57,12 +68,7 @@ public class AuthService : IAuthService
 
         try
         {
-            var stats = await _userStatsRepository.GetOrCreateByUserAsync(user.Id);
-            stats.TotalXp = 50;
-            stats.CurrentStreak = 1;
-            stats.LongestStreak = 1;
-            stats.LastActivityDate = DateTime.UtcNow;
-            await _userStatsRepository.UpdateAsync(stats);
+            await _userStatsRepository.GetOrCreateByUserAsync(user.Id);
             await _rankService.UpdateUserRankAsync(user.Id);
         }
         catch (Exception ex)
@@ -86,6 +92,9 @@ public class AuthService : IAuthService
                 PhotoUrl = user.PhotoUrl,
                 Role = user.Role,
                 NexPoints = user.NexPoints,
+                MustChangePassword = user.MustChangePassword,
+                PasswordResetRequested = user.PasswordResetRequested,
+                PasswordResetRequestedAt = user.PasswordResetRequestedAt,
                 CreatedAt = user.CreatedAt
             }
         };
@@ -96,13 +105,14 @@ public class AuthService : IAuthService
         var user = await _userRepository.GetByEmailAsync(request.Email);
         if (user == null || !_passwordService.VerifyPassword(request.Password, user.PasswordHash))
         {
-            throw new UnauthorizedAccessException("Invalid email or password");
+            throw new UnauthorizedAccessException("E-mail ou senha inválidos.");
         }
 
         var token = _jwtService.GenerateToken(user);
         var refreshToken = _jwtService.GenerateRefreshToken();
 
-        var mustChange = user.PhotoUrl == "MUST_CHANGE_PWD";
+        var legacyMustChange = user.PhotoUrl == "MUST_CHANGE_PWD";
+        var mustChange = user.MustChangePassword || legacyMustChange;
 
         return new AuthResponse
         {
@@ -114,12 +124,37 @@ public class AuthService : IAuthService
                 Id = user.Id,
                 FullName = user.FullName,
                 Email = user.Email,
-                PhotoUrl = mustChange ? null : user.PhotoUrl,
+                PhotoUrl = legacyMustChange ? null : user.PhotoUrl,
                 Role = user.Role,
                 NexPoints = user.NexPoints,
                 MustChangePassword = mustChange,
+                PasswordResetRequested = user.PasswordResetRequested,
+                PasswordResetRequestedAt = user.PasswordResetRequestedAt,
                 CreatedAt = user.CreatedAt
             }
         };
+    }
+
+    public async Task<bool> RequestPasswordResetAsync(string email)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            throw new InvalidOperationException("Informe um e-mail válido.");
+        }
+
+        var user = await _userRepository.GetByEmailAsync(email);
+        if (user == null)
+        {
+            // Retorna true para não vazar se o e-mail existe ou não na base
+            return true;
+        }
+
+        user.PasswordResetRequested = true;
+        user.PasswordResetRequestedAt = DateTime.UtcNow;
+        user.UpdatedAt = DateTime.UtcNow;
+        await _userRepository.UpdateAsync(user);
+
+        _logger.LogInformation("Solicitação de redefinição de senha registrada para {Email}", user.Email);
+        return true;
     }
 }

@@ -51,7 +51,11 @@ builder.Services.AddScoped<IRankService, RankService>();
 builder.Services.AddScoped<IUserStatsService, UserStatsService>();
 builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddScoped<IContentService, ContentService>();
-builder.Services.AddScoped<IMediaService, MediaService>();
+var webRootPath = builder.Environment.WebRootPath ?? Path.Combine(builder.Environment.ContentRootPath, "wwwroot");
+builder.Services.AddScoped<IMediaService>(sp => new MediaService(
+    sp.GetRequiredService<IConfiguration>(),
+    sp.GetRequiredService<ILogger<MediaService>>(),
+    webRootPath));
 builder.Services.AddHttpClient<IGeminiAiService, GeminiAiService>();
 
 // Scheduled Background Workers
@@ -136,8 +140,8 @@ app.Use(async (context, next) =>
 });
 
 // Configure the HTTP request pipeline
-app.UseStaticFiles();
 app.UseCors("AllowAll");
+app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
@@ -151,6 +155,12 @@ try
         try
         {
             await context.Database.EnsureCreatedAsync();
+            await context.Database.ExecuteSqlRawAsync(@"
+                ALTER TABLE ""Users"" ADD COLUMN IF NOT EXISTS ""MustChangePassword"" boolean NOT NULL DEFAULT false;
+                ALTER TABLE ""Users"" ADD COLUMN IF NOT EXISTS ""PasswordResetRequested"" boolean NOT NULL DEFAULT false;
+                ALTER TABLE ""Users"" ADD COLUMN IF NOT EXISTS ""PasswordResetRequestedAt"" timestamp without time zone NULL;
+                UPDATE ""Users"" SET ""MustChangePassword"" = true, ""PhotoUrl"" = NULL WHERE ""PhotoUrl"" = 'MUST_CHANGE_PWD';
+            ");
             await DbSeeder.SeedDataOnlyAsync(context);
             app.Logger.LogInformation("Banco de dados PostgreSQL inicializado e populado com sucesso na tentativa {Attempt}!", attempt);
             break;

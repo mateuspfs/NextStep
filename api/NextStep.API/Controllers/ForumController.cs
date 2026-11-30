@@ -62,23 +62,12 @@ public class ForumController : ControllerBase
             Author = formattedAuthor,
             AuthorId = userId,
             Tag = string.IsNullOrWhiteSpace(request.Tag) ? "Integrações" : request.Tag.Trim(),
-            Votes = 1,
+            Votes = 0,
             Views = 1,
             HasBestAnswer = false,
             IsKnownError = request.IsKnownError,
             CreatedAt = DateTime.UtcNow
         };
-
-        if (userId.HasValue)
-        {
-            question.UserVotes.Add(new ForumQuestionVote
-            {
-                Id = Guid.NewGuid(),
-                ForumQuestionId = question.Id,
-                UserId = userId.Value,
-                CreatedAt = DateTime.UtcNow
-            });
-        }
 
         await _context.ForumQuestions.AddAsync(question);
 

@@ -3,13 +3,13 @@ import { useNavigate, Link, useLocation } from 'react-router-dom'
 import { Search, HelpCircle, Zap, Bell, Settings, LogOut, X } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useUser } from '../contexts/UserContext'
-import { processesApi, coursesApi, forumApi, resolveMediaUrl } from '../services/api'
+import { processesApi, quizzesApi, forumApi, resolveMediaUrl } from '../services/api'
 
 interface SearchItem {
   id: string
   title: string
   subtitle: string
-  type: 'Processo' | 'Treinamento' | 'Fórum' | 'Erro Conhecido' | 'Página'
+  type: 'Processo' | 'Atividade' | 'Fórum' | 'Erro Conhecido' | 'Página'
   path: string
 }
 
@@ -37,7 +37,7 @@ const defaultNotifications: NotificationItem[] = [
     description: 'Rafael Oliveira marcou uma solução oficial sobre latência de webhooks.',
     time: 'há 4 horas',
     read: false,
-    path: '/knowledge',
+    path: '/forum',
   },
   {
     id: 'n3',
@@ -78,19 +78,20 @@ export default function Header({ onOpenPasswordReset }: HeaderProps) {
     const baseItems: SearchItem[] = [
       { id: 'p-dash', title: 'Início / Dashboard', subtitle: 'Visão geral e indicadores', type: 'Página', path: '/' },
       { id: 'p-proc', title: 'Central de Processos', subtitle: 'Fluxos operacionais e checklists', type: 'Página', path: '/processes' },
-      { id: 'p-know', title: 'Base de Conhecimento & Fórum', subtitle: 'Estudos de caso, dúvidas e erros conhecidos', type: 'Página', path: '/knowledge' },
-      { id: 'p-train', title: 'Atividades e Treinamentos', subtitle: 'Cursos, quizzes com IA e ranking', type: 'Página', path: '/training' },
-      { id: 'p-nexp', title: 'NexP & Loja de Benefícios', subtitle: 'Missões diárias, resgate de prêmios e emblemas', type: 'Página', path: '/nexp' },
+      { id: 'p-know', title: 'Base de Conhecimento', subtitle: 'Estudos de caso, artigos e erros conhecidos', type: 'Página', path: '/knowledge' },
+      { id: 'p-forum', title: 'Fórum Colaborativo', subtitle: 'Dúvidas, discussões técnicas e soluções validadas', type: 'Página', path: '/forum' },
+      { id: 'p-train', title: 'Atividades', subtitle: 'Quizzes interativos e ranking', type: 'Página', path: '/training' },
+      { id: 'p-nexp', title: 'NexP & Loja de Benefícios', subtitle: 'Resgate de prêmios, ranking e emblemas', type: 'Página', path: '/nexp' },
       { id: 'p-prof', title: 'Meu Perfil e Conquistas', subtitle: 'Evolução de carreira, XP e emblemas', type: 'Página', path: '/profile' },
     ]
     setSearchItems(baseItems)
 
     Promise.allSettled([
       processesApi.getAll(token || undefined),
-      coursesApi.getAll(token || undefined),
+      quizzesApi.getAll(token || undefined),
       forumApi.getQuestions(token || undefined),
       forumApi.getKnownErrors(token || undefined),
-    ]).then(([procRes, courseRes, forumRes, errRes]) => {
+    ]).then(([procRes, quizRes, forumRes, errRes]) => {
       const dynamic: SearchItem[] = [...baseItems]
       if (procRes.status === 'fulfilled' && procRes.value) {
         procRes.value.forEach((p) =>
@@ -103,13 +104,13 @@ export default function Header({ onOpenPasswordReset }: HeaderProps) {
           })
         )
       }
-      if (courseRes.status === 'fulfilled' && courseRes.value) {
-        courseRes.value.forEach((c) =>
+      if (quizRes.status === 'fulfilled' && quizRes.value) {
+        quizRes.value.forEach((q) =>
           dynamic.push({
-            id: `course-${c.id}`,
-            title: c.title,
-            subtitle: `${c.totalLessons} lições • +${c.totalXp} XP`,
-            type: 'Treinamento',
+            id: `quiz-${q.id}`,
+            title: q.title,
+            subtitle: `${q.questionsCount} questões • +${q.xpAmount} XP`,
+            type: 'Atividade',
             path: '/training',
           })
         )
@@ -121,7 +122,7 @@ export default function Header({ onOpenPasswordReset }: HeaderProps) {
             title: q.title,
             subtitle: `Fórum • ${q.tag}`,
             type: 'Fórum',
-            path: '/knowledge',
+            path: '/forum',
           })
         )
       }
@@ -142,7 +143,7 @@ export default function Header({ onOpenPasswordReset }: HeaderProps) {
       if (user?.mustChangePassword) {
         dynNotifs.push({
           id: 'notif-pwd-reset',
-          title: '⚠️ Pendência: Redefinir Senha Temporária',
+          title: 'Pendência: Redefinir Senha Temporária',
           description: 'Você está usando a senha gerada pelo Admin. Clique aqui para definir sua própria senha pessoal.',
           time: 'urgente',
           read: false,
@@ -168,15 +169,15 @@ export default function Header({ onOpenPasswordReset }: HeaderProps) {
           description: `${latestForum.title} (${latestForum.tag})`,
           time: latestForum.time || 'recente',
           read: false,
-          path: '/knowledge',
+          path: '/forum',
         })
       }
-      if (courseRes.status === 'fulfilled' && courseRes.value && courseRes.value.length > 0) {
-        const latestCourse = courseRes.value[0]
+      if (quizRes.status === 'fulfilled' && quizRes.value && quizRes.value.length > 0) {
+        const latestQuiz = quizRes.value[0]
         dynNotifs.push({
-          id: `notif-course-${latestCourse.id}`,
-          title: 'Treinamento em Destaque',
-          description: `${latestCourse.title} garante +${latestCourse.totalXp} XP ao concluir.`,
+          id: `notif-quiz-${latestQuiz.id}`,
+          title: 'Atividade Disponível',
+          description: `${latestQuiz.title} — ${latestQuiz.questionsCount} questões disponíveis.`,
           time: 'disponível',
           read: true,
           path: '/training',
@@ -247,7 +248,7 @@ export default function Header({ onOpenPasswordReset }: HeaderProps) {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
           <input
             type="text"
-            placeholder="Busque processos, cursos, erros conhecidos ou dúvidas..."
+            placeholder="Busque processos, atividades, erros conhecidos ou dúvidas..."
             value={searchQuery}
             onFocus={() => setShowSearchDropdown(true)}
             onChange={(e) => {
@@ -318,7 +319,8 @@ export default function Header({ onOpenPasswordReset }: HeaderProps) {
           </button>
         )}
 
-        {/* Notifications Dropdown */}
+        {/* Notifications Dropdown -> Only for non-admin users */}
+        {!isAdmin && (
         <div className="relative" ref={notifRef}>
           <button
             onClick={() => setShowNotifications((prev) => !prev)}
@@ -381,6 +383,7 @@ export default function Header({ onOpenPasswordReset }: HeaderProps) {
             </div>
           )}
         </div>
+        )}
 
         {/* User Avatar -> Goes to Profile */}
         <button
@@ -453,7 +456,7 @@ export default function Header({ onOpenPasswordReset }: HeaderProps) {
                 <li><strong>Central de Processos:</strong> Consulte ou envie novos fluxos operacionais padronizados e execute checklists guiados.</li>
                 <li><strong>Base Colaborativa:</strong> Publique Estudos de Caso, Artigos e Erros Comuns com imagens integradas.</li>
                 <li><strong>Painel de Atividades:</strong> Realize quizzes e atividades técnicas vinculadas aos conteúdos para fixar o conhecimento.</li>
-                <li><strong>Módulo NexP:</strong> Complete missões diárias e troque seus NexPoints por recompensas na loja (máximo de 1 pedido em análise por vez).</li>
+                <li><strong>Módulo NexP:</strong> Acumule NexPoints com contribuições aprovadas pela Administração e troque por recompensas na loja (máximo de 1 pedido em análise por vez).</li>
               </ul>
             </div>
           </div>

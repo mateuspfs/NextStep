@@ -4,7 +4,6 @@ import {
   Sparkles,
   ShoppingBag,
   HelpCircle,
-  Target,
   CheckCircle2,
   Award,
   Trophy,
@@ -20,6 +19,9 @@ import {
   Inbox,
   Gift,
   Settings,
+  Zap,
+  Medal,
+  Tag,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useUser } from '../contexts/UserContext'
@@ -27,15 +29,12 @@ import { badgesApi, ranksApi, statsApi, resolveMediaUrl, Badge as BadgeType, Lea
 import {
   NexPProduct,
   NexPRedemption,
-  DailyMission,
   getNexPProducts,
   saveNexPProducts,
+  getProductCategories,
+  saveProductCategories,
   getNexPRedemptions,
   saveNexPRedemptions,
-  getDailyMissions,
-  saveDailyMissions,
-  getCompletedMissionsToday,
-  markMissionCompletedToday,
 } from '../utils/nexpStore'
 import { showToast, showConfirm } from '../utils/toast'
 import { BadgeVisual } from './admin/BadgesManagement'
@@ -46,7 +45,7 @@ import ImageUploadField from '../components/ui/ImageUploadField'
 
 export default function NexP() {
   const { user, token } = useAuth()
-  const { stats, rank, badges: userBadges, addXp, refreshBadges, showBadgeModal } = useUser()
+  const { stats, badges: userBadges, refreshBadges, showBadgeModal } = useUser()
   const location = useLocation()
   const navigate = useNavigate()
   const isAdmin = user?.role === 'Admin'
@@ -60,6 +59,9 @@ export default function NexP() {
 
   // Products & Carousel
   const [products, setProducts] = useState<NexPProduct[]>(() => getNexPProducts())
+  const [productCategories, setProductCategories] = useState<string[]>(() => getProductCategories())
+  const [showProductCategoryModal, setShowProductCategoryModal] = useState(false)
+  const [newProductCategoryName, setNewProductCategoryName] = useState('')
   const [storeSearch, setStoreSearch] = useState('')
   const [storeCategory, setStoreCategory] = useState('Todas')
   const [carouselOffset, setCarouselOffset] = useState(0)
@@ -78,15 +80,6 @@ export default function NexP() {
   const [showRedemptionsModal, setShowRedemptionsModal] = useState(false)
   const [redemptionsPage, setRedemptionsPage] = useState(1)
   const [adminOrderFilter, setAdminOrderFilter] = useState<'Pending' | 'Approved' | 'Rejected' | 'All'>('Pending')
-
-  // Daily Missions
-  const [missions, setMissions] = useState<DailyMission[]>(() => getDailyMissions())
-  const [completedMissions, setCompletedMissions] = useState<string[]>([])
-  const [showMissionModal, setShowMissionModal] = useState(false)
-  const [editingMission, setEditingMission] = useState<DailyMission | null>(null)
-  const [missionTitle, setMissionTitle] = useState('')
-  const [missionDesc, setMissionDesc] = useState('')
-  const [missionPoints, setMissionPoints] = useState(30)
 
   // How It Works Modal
   const [showHowItWorksModal, setShowHowItWorksModal] = useState(false)
@@ -119,12 +112,6 @@ WHERE u."Role" = 0
   const [badgeCriteriaSql, setBadgeCriteriaSql] = useState(DEFAULT_BADGE_SQL)
   const [isRunningWorker, setIsRunningWorker] = useState(false)
 
-  useEffect(() => {
-    if (user?.id && !isAdmin) {
-      setCompletedMissions(getCompletedMissionsToday(user.id))
-    }
-  }, [user?.id, isAdmin])
-
   const loadLeaderboardAndBadges = async () => {
     try {
       const [lbData, badgesData] = await Promise.all([
@@ -143,6 +130,7 @@ WHERE u."Role" = 0
   }, [token])
 
   const currentPoints = stats?.totalXp ?? user?.nexPoints ?? 0
+  const userPosition = leaderboard.find((e) => e.userId === user?.id)?.position
   const earnedBadgeIds = new Set(userBadges.map((ub) => ub.badgeId))
 
   // Trava de 1 pedido de benefício pendente por vez para o usuário
@@ -150,7 +138,7 @@ WHERE u."Role" = 0
   const activePendingRedemption = myRedemptions.find((r) => r.status === 'Pending')
 
   // Filtered store products
-  const categories = ['Todas', ...Array.from(new Set(products.map((p) => p.category)))]
+  const categories = ['Todas', ...Array.from(new Set([...productCategories, ...products.map((p) => p.category)]))]
   const filteredProducts = products.filter((p) => {
     const matchSearch =
       !storeSearch.trim() ||
@@ -162,16 +150,17 @@ WHERE u."Role" = 0
 
   const visibleProducts = filteredProducts.slice(carouselOffset, carouselOffset + 5)
 
-  const handleCompleteMission = async (mission: DailyMission) => {
-    if (!user || isAdmin) return
-    if (completedMissions.includes(mission.id)) return
-    const updated = markMissionCompletedToday(user.id, mission.id)
-    setCompletedMissions(updated)
-    await addXp(mission.points)
-    showToast(`Missão "${mission.title}" concluída!`, {
-      type: 'success',
-      subtitle: 'Recompensa diária creditada no seu saldo.',
-    })
+  const handleAddProductCategory = (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmed = newProductCategoryName.trim()
+    if (!trimmed) return
+    const updated = Array.from(new Set([...productCategories, trimmed]))
+    setProductCategories(updated)
+    saveProductCategories(updated)
+    setProdCategory(trimmed)
+    setNewProductCategoryName('')
+    setShowProductCategoryModal(false)
+    showToast('Categoria adicionada com sucesso!', { type: 'success', subtitle: trimmed })
   }
 
   const handleRedeemProduct = (product: NexPProduct) => {
@@ -322,68 +311,6 @@ WHERE u."Role" = 0
     showToast('Produto removido da loja', { type: 'info' })
   }
 
-  // Mission Admin CRUD
-  const openCreateMission = () => {
-    setEditingMission(null)
-    setMissionTitle('')
-    setMissionDesc('')
-    setMissionPoints(30)
-    setShowMissionModal(true)
-  }
-
-  const openEditMission = (m: DailyMission) => {
-    setEditingMission(m)
-    setMissionTitle(m.title)
-    setMissionDesc(m.description)
-    setMissionPoints(m.points)
-    setShowMissionModal(true)
-  }
-
-  const handleSaveMission = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!missionTitle.trim()) return
-    let updated: DailyMission[]
-    if (editingMission) {
-      updated = missions.map((m) =>
-        m.id === editingMission.id
-          ? { ...m, title: missionTitle.trim(), description: missionDesc.trim(), points: Number(missionPoints) || 10 }
-          : m
-      )
-      showToast('Missão diária atualizada!', { type: 'success', subtitle: missionTitle.trim() })
-    } else {
-      updated = [
-        ...missions,
-        {
-          id: `mission-${Date.now()}`,
-          title: missionTitle.trim(),
-          description: missionDesc.trim(),
-          points: Number(missionPoints) || 10,
-          criteriaKey: 'custom',
-        },
-      ]
-      showToast('Nova missão diária cadastrada!', { type: 'success', subtitle: missionTitle.trim() })
-    }
-    setMissions(updated)
-    saveDailyMissions(updated)
-    setShowMissionModal(false)
-  }
-
-  const handleDeleteMission = async (id: string) => {
-    const m = missions.find((x) => x.id === id)
-    const ok = await showConfirm({
-      title: 'Excluir Missão Diária?',
-      message: `Deseja excluir a missão "${m?.title || 'selecionada'}"?`,
-      confirmText: 'Sim, Excluir',
-      cancelText: 'Cancelar',
-      variant: 'danger',
-    })
-    if (!ok) return
-    const updated = missions.filter((m) => m.id !== id)
-    setMissions(updated)
-    saveDailyMissions(updated)
-    showToast('Missão diária excluída', { type: 'info' })
-  }
-
   // Badge Admin CRUD
   const openCreateBadge = () => {
     setEditingBadge(null)
@@ -513,18 +440,18 @@ WHERE u."Role" = 0
 
   const howItWorksSlides = [
     {
-      title: '1. Ganhe NexPoints Diariamente',
-      icon: '⚡',
-      desc: 'Ao realizar seu login diário, revisar processos operacionais, publicar artigos/estudos de caso e responder quizzes de fixação, você acumula NexPoints automaticamente.',
+      title: '1. Ganhe NexPoints com Contribuições Aprovadas',
+      icon: Zap,
+      desc: 'Ao submeter processos operacionais, publicar artigos/estudos de caso e concluir atividades técnicas, seus NexPoints são creditados após a aprovação da Administração.',
     },
     {
-      title: '2. Suba no Ranking e Conquiste Emblemas',
-      icon: '🏆',
-      desc: 'Seus NexPoints elevam sua patente (Bronze até Lenda) no Leaderboard corporativo e desbloqueiam emblemas exclusivos na sua galeria.',
+      title: '2. Suba no Ranking por XP e Conquiste Emblemas',
+      icon: Trophy,
+      desc: 'Seus NexPoints elevam sua posição no Leaderboard corporativo (ordenado por quantidade total de XP) e desbloqueiam emblemas exclusivos na sua galeria.',
     },
     {
       title: '3. Troque por Benefícios Reais na Loja NexP',
-      icon: '🎁',
+      icon: Gift,
       desc: 'Utilize seus NexPoints para solicitar produtos, cursos, certificações ou experiências (limite de 1 pedido em análise por vez). Acompanhe o status em "Meus Resgates".',
     },
   ]
@@ -541,18 +468,24 @@ WHERE u."Role" = 0
                 <span>Portal Administrativo • Gestão NexP & Loja</span>
               </span>
               <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
-                Gestão da Loja de Benefícios, Pedidos, Missões e Emblemas
+                Gestão da Loja de Benefícios, Pedidos e Emblemas
               </h1>
               <p className="text-sm text-slate-300 mt-1">
-                Atenda aos pedidos de resgate dos colaboradores e gerencie o catálogo de produtos, missões diárias e emblemas.
+                Atenda aos pedidos de resgate dos colaboradores e gerencie o catálogo de produtos, categorias e emblemas.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" onClick={openCreateProduct}>
                 + Novo Produto na Loja
               </Button>
-              <Button size="sm" variant="outline" className="text-white border-white/30 hover:bg-white/10" onClick={openCreateMission}>
-                + Nova Missão Diária
+              <Button
+                size="sm"
+                variant="outline"
+                className="text-white border-white/30 hover:bg-white/10 flex items-center gap-1.5"
+                onClick={() => setShowProductCategoryModal(true)}
+              >
+                <Tag className="w-4 h-4" />
+                <span>+ Categoria de Produto</span>
               </Button>
               <Button
                 size="sm"
@@ -578,7 +511,7 @@ WHERE u."Role" = 0
                 Central NexP — Aprenda, Evolua e Resgate Recompensas
               </h1>
               <p className="text-sm text-blue-100 leading-relaxed">
-                Cada contribuição na Base de Conhecimento, revisão de processo e atividade concluída gera{' '}
+                Cada contribuição na Base de Conhecimento, processo homologado e atividade aprovada gera{' '}
                 <strong>NexPoints</strong> que podem ser trocados por benefícios exclusivos.
               </p>
             </div>
@@ -587,7 +520,9 @@ WHERE u."Role" = 0
               <div className="bg-white/10 backdrop-blur-md border border-white/15 rounded-xl px-5 py-3 text-center">
                 <p className="text-xs text-blue-200 uppercase tracking-wider">Saldo Disponível</p>
                 <p className="text-2xl font-extrabold text-amber-300">{currentPoints} NexP</p>
-                <p className="text-[11px] text-blue-200">Rank: {rank?.rankName || 'Bronze'}</p>
+                <p className="text-[11px] text-blue-200">
+                  Posição: {userPosition ? `#${userPosition}` : '-'}
+                </p>
               </div>
               <div className="flex flex-col gap-2">
                 <Button
@@ -726,8 +661,8 @@ WHERE u."Role" = 0
             />
             <div>
               <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[10px] font-extrabold uppercase">
-                  ⏳ Pedido em Análise (1 por vez)
+                <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[10px] font-extrabold uppercase inline-flex items-center gap-1">
+                  <Clock className="w-3 h-3" /> Pedido em Análise (1 por vez)
                 </span>
                 <span className="text-xs font-bold text-amber-800">
                   {activePendingRedemption.cost} NexP
@@ -757,107 +692,28 @@ WHERE u."Role" = 0
       {/* Static Explanation Strip (apenas para Usuário Comum) */}
       {!isAdmin && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {howItWorksSlides.map((s, idx) => (
-            <div
-              key={idx}
-              className="bg-white border border-slate-200 rounded-xl p-4 flex items-start gap-3.5 shadow-sm"
-            >
-              <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center text-xl shrink-0">
-                {s.icon}
+          {howItWorksSlides.map((s, idx) => {
+            const SlideIcon = s.icon
+            return (
+              <div
+                key={idx}
+                className="bg-white border border-slate-200 rounded-xl p-4 flex items-start gap-3.5 shadow-sm"
+              >
+                <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                  <SlideIcon className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">{s.title}</h3>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">{s.desc}</p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">{s.title}</h3>
-                <p className="text-xs text-slate-600 mt-1 leading-relaxed">{s.desc}</p>
-              </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
 
-      {/* Main Grid: Daily Missions + Conquistas Recentes */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Daily Missions (5 principais) */}
-        <Card className="p-6 lg:col-span-2">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                <Target className="w-5 h-5 text-blue-600" />
-                <span>{isAdmin ? 'Gestão de Missões Diárias Cadastradas' : 'Missões Diárias (5 Principais)'}</span>
-              </h2>
-              <p className="text-xs text-slate-500">
-                {isAdmin
-                  ? 'Adicione, edite ou remova missões diárias disponíveis para os colaboradores'
-                  : 'Complete as missões de hoje para ganhar bônus extras de NexPoints'}
-              </p>
-            </div>
-            {isAdmin && (
-              <Button size="sm" onClick={openCreateMission}>
-                + Nova Missão
-              </Button>
-            )}
-          </div>
-
-          <div className="space-y-3">
-            {missions.slice(0, 5).map((mission) => {
-              const done = !isAdmin && completedMissions.includes(mission.id)
-              return (
-                <div
-                  key={mission.id}
-                  className={`p-4 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                    done ? 'bg-emerald-50/50 border-emerald-200' : 'bg-slate-50/70 border-slate-200 hover:bg-white'
-                  }`}
-                >
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      {done ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      ) : (
-                        <Target className="w-4 h-4 text-blue-600 shrink-0" />
-                      )}
-                      <h4 className={`text-sm font-bold ${done ? 'text-emerald-900 line-through' : 'text-slate-900'}`}>
-                        {mission.title}
-                      </h4>
-                      <Badge variant={done ? 'success' : 'info'}>+{mission.points} NexP</Badge>
-                    </div>
-                    <p className="text-xs text-slate-600 pl-6">{mission.description}</p>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0 pl-6 sm:pl-0">
-                    {!isAdmin ? (
-                      done ? (
-                        <span className="text-xs font-bold text-emerald-700 bg-emerald-100 px-3 py-1.5 rounded-lg">
-                          Resgatado Hoje
-                        </span>
-                      ) : (
-                        <Button size="sm" onClick={() => handleCompleteMission(mission)}>
-                          Resgatar +{mission.points} NexP
-                        </Button>
-                      )
-                    ) : (
-                      <>
-                        <Button size="sm" variant="outline" className="flex items-center gap-1" onClick={() => openEditMission(mission)}>
-                          <Pencil className="w-3.5 h-3.5" />
-                          <span>Editar</span>
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="text-red-600 border-red-200 hover:bg-red-50 flex items-center gap-1"
-                          onClick={() => handleDeleteMission(mission.id)}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Excluir</span>
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </Card>
-
-        {/* Emblemas Cadastrados / Conquistas Recentes */}
+      {/* Emblemas Cadastrados / Conquistas Recentes */}
+      <div className="grid grid-cols-1 gap-6">
         <Card className="p-6 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-4">
@@ -1111,7 +967,8 @@ WHERE u."Role" = 0
         {leaderboard.length >= 3 && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
             {leaderboard.slice(0, 3).map((entry, idx) => {
-              const medals = ['🥇 1º Lugar', '🥈 2º Lugar', '🥉 3º Lugar']
+              const labels = ['1º Lugar', '2º Lugar', '3º Lugar']
+              const medalColors = ['text-amber-500', 'text-slate-400', 'text-orange-600']
               const borders = [
                 'border-amber-300 bg-gradient-to-b from-amber-50 to-white',
                 'border-slate-300 bg-gradient-to-b from-slate-50 to-white',
@@ -1119,15 +976,14 @@ WHERE u."Role" = 0
               ]
               return (
                 <div key={entry.userId} className={`p-4 rounded-xl border ${borders[idx]} text-center shadow-sm`}>
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
-                    {medals[idx]}
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700 inline-flex items-center gap-1.5">
+                    <Medal className={`w-4 h-4 ${medalColors[idx]}`} /> {labels[idx]}
                   </span>
                   <div className="w-12 h-12 rounded-full bg-blue-600 text-white font-bold flex items-center justify-center mx-auto my-2 text-lg">
                     {entry.userName.charAt(0)}
                   </div>
                   <h4 className="font-bold text-slate-900 text-sm">{entry.userName}</h4>
-                  <p className="text-xs text-slate-500">{entry.rankName}</p>
-                  <p className="text-base font-extrabold text-blue-600 mt-1">{entry.totalXp} NexP</p>
+                  <p className="text-base font-extrabold text-blue-600 mt-1">{entry.totalXp} XP</p>
                 </div>
               )
             })}
@@ -1140,8 +996,7 @@ WHERE u."Role" = 0
               <tr>
                 <th className="py-3 px-4">Posição</th>
                 <th className="py-3 px-4">Colaborador</th>
-                <th className="py-3 px-4">Patente / Rank</th>
-                <th className="py-3 px-4 text-right">NexPoints</th>
+                <th className="py-3 px-4 text-right">XP / NexPoints</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 text-sm">
@@ -1154,8 +1009,7 @@ WHERE u."Role" = 0
                   <td className="py-2.5 px-4 text-slate-900">
                     {entry.userName} {!isAdmin && entry.userId === user?.id && <Badge variant="info">Você</Badge>}
                   </td>
-                  <td className="py-2.5 px-4 text-slate-600">{entry.rankName}</td>
-                  <td className="py-2.5 px-4 text-right font-bold text-blue-600">{entry.totalXp} NexP</td>
+                  <td className="py-2.5 px-4 text-right font-bold text-blue-600">{entry.totalXp} XP</td>
                 </tr>
               ))}
             </tbody>
@@ -1214,11 +1068,21 @@ WHERE u."Role" = 0
                         r.status === 'Approved' ? 'success' : r.status === 'Rejected' ? 'error' : 'warning'
                       }
                     >
-                      {r.status === 'Approved'
-                        ? '✅ Aprovado pela Liderança'
-                        : r.status === 'Rejected'
-                        ? '❌ Reprovado'
-                        : '⏳ Pendente de Aprovação'}
+                      <span className="inline-flex items-center gap-1">
+                        {r.status === 'Approved' ? (
+                          <>
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Aprovado pela Liderança
+                          </>
+                        ) : r.status === 'Rejected' ? (
+                          <>
+                            <XCircle className="w-3.5 h-3.5" /> Reprovado
+                          </>
+                        ) : (
+                          <>
+                            <Clock className="w-3.5 h-3.5" /> Pendente de Aprovação
+                          </>
+                        )}
+                      </span>
                     </Badge>
                   </div>
                 ))
@@ -1263,11 +1127,18 @@ WHERE u."Role" = 0
               </button>
             </div>
 
-            <div className="py-6 px-4 bg-blue-50/50 rounded-2xl border border-blue-100 space-y-3">
-              <div className="text-5xl">{howItWorksSlides[howItWorksStep].icon}</div>
-              <h4 className="text-xl font-bold text-slate-900">{howItWorksSlides[howItWorksStep].title}</h4>
-              <p className="text-sm text-slate-600 leading-relaxed">{howItWorksSlides[howItWorksStep].desc}</p>
-            </div>
+            {(() => {
+              const CurrentSlideIcon = howItWorksSlides[howItWorksStep].icon
+              return (
+                <div className="py-6 px-4 bg-blue-50/50 rounded-2xl border border-blue-100 space-y-3">
+                  <div className="w-14 h-14 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center mx-auto">
+                    <CurrentSlideIcon className="w-8 h-8" />
+                  </div>
+                  <h4 className="text-xl font-bold text-slate-900">{howItWorksSlides[howItWorksStep].title}</h4>
+                  <p className="text-sm text-slate-600 leading-relaxed">{howItWorksSlides[howItWorksStep].desc}</p>
+                </div>
+              )
+            })()}
 
             <div className="flex items-center justify-between pt-2">
               <Button
@@ -1276,14 +1147,14 @@ WHERE u."Role" = 0
                 disabled={howItWorksStep === 0}
                 onClick={() => setHowItWorksStep((s) => Math.max(0, s - 1))}
               >
-                ◀ Anterior
+                <ChevronLeft className="w-4 h-4 mr-1" /> Anterior
               </Button>
               <span className="text-xs font-semibold text-slate-500">
                 Etapa {howItWorksStep + 1} de {howItWorksSlides.length}
               </span>
               {howItWorksStep < howItWorksSlides.length - 1 ? (
                 <Button size="sm" onClick={() => setHowItWorksStep((s) => s + 1)}>
-                  Próximo ▶
+                  Próximo <ChevronRight className="w-4 h-4 ml-1" />
                 </Button>
               ) : (
                 <Button size="sm" onClick={() => setShowHowItWorksModal(false)}>
@@ -1632,13 +1503,27 @@ WHERE u."Role" = 0
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Categoria</label>
-                  <input
-                    type="text"
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">Categoria</label>
+                    <button
+                      type="button"
+                      onClick={() => setShowProductCategoryModal(true)}
+                      className="text-[11px] font-semibold text-blue-600 hover:underline"
+                    >
+                      + Nova Categoria
+                    </button>
+                  </div>
+                  <select
                     value={prodCategory}
                     onChange={(e) => setProdCategory(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                  />
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  >
+                    {Array.from(new Set([...productCategories, prodCategory].filter(Boolean))).map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
               <div>
@@ -1670,50 +1555,42 @@ WHERE u."Role" = 0
         </div>
       )}
 
-      {/* Modal: Adicionar/Editar Missão Diária (Admin) */}
-      {showMissionModal && isAdmin && (
+      {/* Modal: Adicionar Categoria de Produto (Admin) */}
+      {showProductCategoryModal && isAdmin && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <Card className="w-full max-w-md p-6">
-            <h3 className="text-lg font-bold text-slate-900 mb-4">
-              {editingMission ? 'Editar Missão Diária' : 'Nova Missão Diária'}
-            </h3>
-            <form onSubmit={handleSaveMission} className="space-y-4">
+          <Card className="w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-lg font-bold text-slate-900">Nova Categoria de Produtos</h3>
+              <button
+                onClick={() => setShowProductCategoryModal(false)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleAddProductCategory} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Título da Missão</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Nome da Categoria
+                </label>
                 <input
                   type="text"
                   required
-                  value={missionTitle}
-                  onChange={(e) => setMissionTitle(e.target.value)}
+                  value={newProductCategoryName}
+                  onChange={(e) => setNewProductCategoryName(e.target.value)}
+                  placeholder="Ex.: Eletrônicos, Vale-Presente, Bem-Estar..."
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Descrição</label>
-                <textarea
-                  rows={2}
-                  required
-                  value={missionDesc}
-                  onChange={(e) => setMissionDesc(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Recompensa (NexPoints)</label>
-                <input
-                  type="number"
-                  min={5}
-                  required
-                  value={missionPoints}
-                  onChange={(e) => setMissionPoints(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="outline" onClick={() => setShowMissionModal(false)}>
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowProductCategoryModal(false)}
+                >
                   Cancelar
                 </Button>
-                <Button type="submit">Salvar Missão</Button>
+                <Button type="submit">Salvar Categoria</Button>
               </div>
             </form>
           </Card>

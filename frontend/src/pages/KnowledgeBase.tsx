@@ -1,14 +1,12 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   BookOpen,
   Plus,
   ThumbsUp,
   ThumbsDown,
   AlertTriangle,
-  CheckCircle2,
   Trash2,
-  Star,
   X,
   FileText,
   BarChart3,
@@ -18,7 +16,6 @@ import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
 import DescriptionField from '../components/ui/DescriptionField'
 import DescriptionRenderer from '../components/ui/DescriptionRenderer'
-import TopicMediaPreview from '../components/ui/TopicMediaPreview'
 import ImageFullscreenModal from '../components/ui/ImageFullscreenModal'
 import { useAuth } from '../contexts/AuthContext'
 import { forumApi, caseStudiesApi, categoriesApi, resolveMediaUrl } from '../services/api'
@@ -178,112 +175,28 @@ const initialCommonErrors: CommonErrorItem[] = [
   }
 ]
 
-const initialForumQuestions: ForumQuestion[] = [
-  {
-    id: 1,
-    title: 'Como integrar a nova API de pagamentos com o módulo de logística Legado?',
-    description: 'Estamos tendo problemas de latência nos webhooks do sandbox e eventuais timeouts ao tentar disparar a atualização de estoque no sistema legado.',
-    author: '@rodrigo',
-    time: 'há 2 horas',
-    votes: 24,
-    answers: 2,
-    views: 145,
-    tag: 'Integrações',
-    hasBestAnswer: true,
-    isKnownError: true,
-    comments: [
-      {
-        id: 'c1',
-        author: 'Marcos Lima',
-        time: 'há 1 hora',
-        content: 'Para resolver isso sem travar a resposta para o gateway, você deve responder HTTP 200 no webhook de imediato e jogar a requisição para uma fila de processamento assíncrono (RabbitMQ ou Redis). Isso desacopla o sistema legado da API externa.',
-        votes: 18,
-        isSolution: true
-      },
-      {
-        id: 'c2',
-        author: 'Carla Mendes',
-        time: 'há 40 minutos',
-        content: 'Excelente colocação do Marcos. Além disso, configure um mecanismo de retry com tempo exponencial de até 3 tentativas caso o banco legado esteja bloqueado por rotinas batch.',
-        votes: 6,
-        isSolution: false
-      }
-    ]
-  },
-  {
-    id: 2,
-    title: 'Qual o prazo real para aprovação de férias via portal NextStep?',
-    description: 'O prazo oficial é de 5 dias úteis, mas se houver urgência com passagens já emitidas, qual o canal direto para alinhamento com RH e liderança?',
-    author: '@jessica',
-    time: 'há 1 dia',
-    votes: 56,
-    answers: 1,
-    views: 203,
-    tag: 'Recursos Humanos',
-    hasBestAnswer: true,
-    isKnownError: false,
-    comments: [
-      {
-        id: 'c3',
-        author: 'Ana Silva',
-        time: 'há 20 horas',
-        content: 'O prazo padrão é de 5 dias úteis, mas você pode marcar a tag "Urgência" no formulário e notificar o canal #rh-plantao no Slack com o número da solicitação para aprovação em até 24 horas.',
-        votes: 32,
-        isSolution: true
-      }
-    ]
-  },
-  {
-    id: 3,
-    title: 'Erro recorrente de build no pipeline de CI/CD: cache de dependências corrompido',
-    description: 'O deploy no ambiente de staging falhou com "integrity checksum failed". Parece que o cache do runner no GitHub Actions ficou desatualizado após a última atualização de pacotes.',
-    author: '@felipe_dev',
-    time: 'há 3 horas',
-    votes: 15,
-    answers: 1,
-    views: 92,
-    tag: 'Tecnologia & DevOps',
-    hasBestAnswer: true,
-    isKnownError: true,
-    comments: [
-      {
-        id: 'c4',
-        author: 'Carla Mendes',
-        time: 'há 2 horas',
-        content: 'Basta invalidar a chave do cache no workflow alterando a string "cache-v1" para "cache-v2" no .github/workflows/deploy.yml ou limpando os caches via API do GitHub Actions.',
-        votes: 12,
-        isSolution: true
-      }
-    ]
-  }
-]
-
 export default function KnowledgeBase() {
   const { user, token } = useAuth()
+  const navigate = useNavigate()
 
-  // State for Forum, Known Errors, and Case Studies (persisted in RDS MySQL via API)
-  const [forumQuestions, setForumQuestions] = useState<ForumQuestion[]>(initialForumQuestions)
-  const [votedQuestionIds, setVotedQuestionIds] = useState<Set<string | number>>(new Set())
+  // State for Known Errors and Case Studies (persisted in DB via API)
   const [commonErrors, setCommonErrors] = useState<CommonErrorItem[]>(initialCommonErrors)
   const [caseStudiesList, setCaseStudiesList] = useState<CaseStudy[]>(initialCaseStudies)
   const [coverFullscreenUrl, setCoverFullscreenUrl] = useState<string | null>(null)
+  const [errorCategories, setErrorCategories] = useState<string[]>([
+    'Tecnologia & DevOps',
+    'Integrações',
+    'Infraestrutura',
+    'Segurança',
+  ])
 
   const fetchKnowledgeData = useCallback(async () => {
     try {
-      const [questionsRes, errorsRes, casesRes] = await Promise.all([
-        forumApi.getQuestions(token || undefined),
+      const [errorsRes, casesRes, catsRes] = await Promise.all([
         forumApi.getKnownErrors(token || undefined),
         caseStudiesApi.getAll(token || undefined),
+        categoriesApi.getAll(token || undefined).catch(() => []),
       ])
-
-      if (questionsRes && questionsRes.length > 0) {
-        setForumQuestions(questionsRes)
-        const votedIds = new Set<string | number>()
-        questionsRes.forEach((q) => {
-          if (q.userVoted) votedIds.add(q.id)
-        })
-        setVotedQuestionIds(votedIds)
-      }
 
       if (errorsRes && errorsRes.length > 0) {
         setCommonErrors(errorsRes)
@@ -309,6 +222,13 @@ export default function KnowledgeBase() {
         }))
         setCaseStudiesList(mappedCases)
       }
+
+      const apiCatNames = (catsRes || []).map((c) => c.name).filter(Boolean)
+      const errCatNames = (errorsRes || []).map((e) => e.category).filter(Boolean)
+      if (apiCatNames.length > 0 || errCatNames.length > 0) {
+        setAvailableTags((prev) => Array.from(new Set([...prev, ...apiCatNames])))
+        setErrorCategories((prev) => Array.from(new Set([...prev, ...apiCatNames, ...errCatNames])))
+      }
     } catch (err) {
       console.error('Erro ao carregar base de conhecimento do banco de dados:', err)
     }
@@ -319,12 +239,10 @@ export default function KnowledgeBase() {
   }, [fetchKnowledgeData])
 
   // Modals
-  const [selectedQuestion, setSelectedQuestion] = useState<ForumQuestion | null>(null)
   const [selectedError, setSelectedError] = useState<CommonErrorItem | null>(null)
   const [selectedCaseStudy, setSelectedCaseStudy] = useState<CaseStudy | null>(null)
   const [showAllCasesModal, setShowAllCasesModal] = useState(false)
   const [showAllErrorsModal, setShowAllErrorsModal] = useState(false)
-  const [showNewQuestionModal, setShowNewQuestionModal] = useState(false)
   const [showNewErrorModal, setShowNewErrorModal] = useState(false)
 
   // Filters for Collaborative Base (Case Studies, Articles, Common Errors)
@@ -336,27 +254,14 @@ export default function KnowledgeBase() {
   const [showKbBestPracticesModal, setShowKbBestPracticesModal] = useState(false)
   const [showKbAddCategoryModal, setShowKbAddCategoryModal] = useState(false)
   const [newKbCategoryName, setNewKbCategoryName] = useState('')
+  const [isSubmittingCategory, setIsSubmittingCategory] = useState(false)
   const [, setKbVoteTick] = useState(0)
   const isAdmin = user?.role === 'Admin'
 
-  // Filters for Forum
-  const [forumCriterion, setForumCriterion] = useState<'Todos' | 'Erros Conhecidos' | 'Resolvidos' | 'Abertos' | 'Mais Votados'>('Todos')
-  const [forumTagFilter, setForumTagFilter] = useState('Todas')
-  const [forumSearch, setForumSearch] = useState('')
-
   // Filters for Known Errors
   const [errorFilterType, setErrorFilterType] = useState<'Todos' | 'Críticos' | 'Avisos' | 'Fórum'>('Todos')
+  const [errorCategoryFilter, setErrorCategoryFilter] = useState('Todas')
   const [errorSearch, setErrorSearch] = useState('')
-
-  // New Question Form
-  const [newQTitle, setNewQTitle] = useState('')
-  const [newQDescription, setNewQDescription] = useState('')
-  const [newQTag, setNewQTag] = useState('Integrações')
-  const [newQIsError, setNewQIsError] = useState(false)
-
-  // New Comment Form
-  const [commentText, setCommentText] = useState('')
-  const [markAsSolution, setMarkAsSolution] = useState(false)
 
   // New Error Form
   const [newErrorTitle, setNewErrorTitle] = useState('')
@@ -364,211 +269,7 @@ export default function KnowledgeBase() {
   const [newErrorType, setNewErrorType] = useState<'error' | 'warning'>('error')
   const [newErrorCat, setNewErrorCat] = useState('Tecnologia & DevOps')
   const [newErrorSolution, setNewErrorSolution] = useState('')
-
-  // Vote handler (persisted in DB)
-  const handleVoteQuestion = async (e: React.MouseEvent, questionId: number | string) => {
-    e.stopPropagation()
-    try {
-      const res = await forumApi.toggleVote(questionId, token || undefined)
-      const updatedQuestion = res.question
-
-      setVotedQuestionIds((prev) => {
-        const next = new Set(prev)
-        if (res.userVoted) {
-          next.add(questionId)
-        } else {
-          next.delete(questionId)
-        }
-        return next
-      })
-
-      setForumQuestions((prev) =>
-        prev.map((q) => (String(q.id) === String(questionId) ? updatedQuestion : q))
-      )
-
-      if (selectedQuestion && String(selectedQuestion.id) === String(questionId)) {
-        setSelectedQuestion(updatedQuestion)
-      }
-    } catch (err) {
-      console.error('Erro ao registrar voto no banco de dados:', err)
-    }
-  }
-
-  // View handler (increments views in DB when opening question)
-  const handleOpenQuestion = async (question: ForumQuestion) => {
-    setSelectedQuestion({ ...question, views: question.views + 1 })
-    try {
-      const updatedQuestion = await forumApi.incrementView(question.id, token || undefined)
-      setForumQuestions((prev) =>
-        prev.map((q) => (String(q.id) === String(question.id) ? updatedQuestion : q))
-      )
-      setSelectedQuestion(updatedQuestion)
-    } catch (err) {
-      console.error('Erro ao registrar visualização no banco de dados:', err)
-    }
-  }
-
-  // Submit new forum question (persisted in DB)
-  const handleCreateQuestion = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!newQTitle.trim() || !newQDescription.trim()) return
-
-    try {
-      const authorHandle = user?.fullName
-        ? `@${user.fullName.toLowerCase().replace(/\s+/g, '_')}`
-        : '@usuario'
-
-      const createdQuestion = await forumApi.createQuestion(
-        {
-          title: newQTitle.trim(),
-          description: newQDescription.trim(),
-          tag: newQTag,
-          author: authorHandle,
-          isKnownError: newQIsError,
-        },
-        token || undefined
-      )
-
-      setForumQuestions((prev) => [createdQuestion, ...prev])
-      if (createdQuestion.userVoted) {
-        setVotedQuestionIds((prev) => new Set(prev).add(createdQuestion.id))
-      }
-
-      if (newQIsError) {
-        const updatedErrors = await forumApi.getKnownErrors(token || undefined)
-        setCommonErrors(updatedErrors)
-      }
-
-      setShowNewQuestionModal(false)
-      setNewQTitle('')
-      setNewQDescription('')
-      setNewQIsError(false)
-    } catch (err) {
-      console.error('Erro ao criar pergunta no fórum:', err)
-    }
-  }
-
-  // Submit comment to selected question (persisted in DB)
-  const handleAddComment = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!selectedQuestion || !commentText.trim()) return
-
-    try {
-      const updatedQuestion = await forumApi.addComment(
-        selectedQuestion.id,
-        {
-          content: commentText.trim(),
-          author: user?.fullName || 'Colaborador',
-          isSolution: markAsSolution,
-        },
-        token || undefined
-      )
-
-      setSelectedQuestion(updatedQuestion)
-      setForumQuestions((prev) =>
-        prev.map((q) => (String(q.id) === String(selectedQuestion.id) ? updatedQuestion : q))
-      )
-
-      if (markAsSolution && selectedQuestion.isKnownError) {
-        const updatedErrors = await forumApi.getKnownErrors(token || undefined)
-        setCommonErrors(updatedErrors)
-      }
-
-      setCommentText('')
-      setMarkAsSolution(false)
-    } catch (err) {
-      console.error('Erro ao adicionar comentário no banco de dados:', err)
-    }
-  }
-
-  // Toggle comment solution (persisted in DB)
-  const handleToggleCommentSolution = async (commentId: string | number) => {
-    if (!selectedQuestion) return
-
-    try {
-      const updatedQuestion = await forumApi.toggleCommentSolution(
-        selectedQuestion.id,
-        commentId,
-        token || undefined
-      )
-
-      setSelectedQuestion(updatedQuestion)
-      setForumQuestions((prev) =>
-        prev.map((q) => (String(q.id) === String(selectedQuestion.id) ? updatedQuestion : q))
-      )
-
-      if (updatedQuestion.isKnownError) {
-        const updatedErrors = await forumApi.getKnownErrors(token || undefined)
-        setCommonErrors(updatedErrors)
-      }
-    } catch (err) {
-      console.error('Erro ao atualizar solução no banco de dados:', err)
-    }
-  }
-
-  const handleVoteComment = async (commentId: string | number) => {
-    if (!selectedQuestion) return
-    try {
-      const updatedQuestion = await forumApi.voteComment(
-        selectedQuestion.id,
-        commentId,
-        token || undefined
-      )
-      setSelectedQuestion(updatedQuestion)
-      setForumQuestions((prev) =>
-        prev.map((q) => (String(q.id) === String(selectedQuestion.id) ? updatedQuestion : q))
-      )
-    } catch (err) {
-      console.error('Erro ao votar no comentário:', err)
-    }
-  }
-
-  const handleDeleteComment = async (commentId: string | number) => {
-    if (!selectedQuestion) return
-    const ok = await showConfirm({
-      title: 'Excluir Resposta?',
-      message: 'Deseja excluir esta resposta do fórum permanentemente?',
-      confirmText: 'Sim, Excluir',
-      cancelText: 'Cancelar',
-      variant: 'danger',
-    })
-    if (!ok) return
-    try {
-      const updatedQuestion = await forumApi.deleteComment(
-        selectedQuestion.id,
-        commentId,
-        token || undefined
-      )
-      setSelectedQuestion(updatedQuestion)
-      setForumQuestions((prev) =>
-        prev.map((q) => (String(q.id) === String(selectedQuestion.id) ? updatedQuestion : q))
-      )
-      showToast('Resposta excluída', { type: 'info' })
-    } catch (err) {
-      console.error('Erro ao excluir comentário:', err)
-    }
-  }
-
-  const handleDeleteQuestion = async (questionId: string | number) => {
-    const ok = await showConfirm({
-      title: 'Excluir Tópico do Fórum?',
-      message: 'Tem certeza que deseja excluir este tópico e todas as suas respostas?',
-      confirmText: 'Sim, Excluir',
-      cancelText: 'Cancelar',
-      variant: 'danger',
-    })
-    if (!ok) return
-    try {
-      await forumApi.deleteQuestion(questionId, token || undefined)
-    } catch {
-      // fallback local
-    }
-    setForumQuestions((prev) => prev.filter((q) => String(q.id) !== String(questionId)))
-    if (selectedQuestion && String(selectedQuestion.id) === String(questionId)) {
-      setSelectedQuestion(null)
-    }
-    showToast('Tópico excluído do fórum', { type: 'info' })
-  }
+  const [isSubmittingError, setIsSubmittingError] = useState(false)
 
   const handleDeleteKnownError = async (errorId: string | number) => {
     const ok = await showConfirm({
@@ -591,30 +292,12 @@ export default function KnowledgeBase() {
     showToast('Erro conhecido excluído', { type: 'info' })
   }
 
-  // Toggle Known Error status for a forum question (persisted in DB)
-  const handleToggleKnownErrorFlag = async (question: ForumQuestion) => {
-    try {
-      const updatedQuestion = await forumApi.toggleKnownError(question.id, token || undefined)
-
-      setForumQuestions((prev) =>
-        prev.map((q) => (String(q.id) === String(question.id) ? updatedQuestion : q))
-      )
-      if (selectedQuestion && String(selectedQuestion.id) === String(question.id)) {
-        setSelectedQuestion(updatedQuestion)
-      }
-
-      const updatedErrors = await forumApi.getKnownErrors(token || undefined)
-      setCommonErrors(updatedErrors)
-    } catch (err) {
-      console.error('Erro ao classificar erro conhecido no banco de dados:', err)
-    }
-  }
-
   // Add new known error directly (persisted in DB)
   const handleCreateError = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!newErrorTitle.trim() || !newErrorDesc.trim() || !newErrorSolution.trim()) return
+    if (isSubmittingError || !newErrorTitle.trim() || !newErrorDesc.trim() || !newErrorSolution.trim()) return
 
+    setIsSubmittingError(true)
     try {
       const createdError = await forumApi.createKnownError(
         {
@@ -638,44 +321,21 @@ export default function KnowledgeBase() {
       setNewErrorTitle('')
       setNewErrorDesc('')
       setNewErrorSolution('')
+      showToast('Erro conhecido cadastrado com sucesso!', { type: 'success', subtitle: createdError.title })
     } catch (err) {
       console.error('Erro ao criar erro conhecido no banco de dados:', err)
+      showToast('Erro ao cadastrar erro conhecido.', { type: 'error' })
+    } finally {
+      setIsSubmittingError(false)
     }
   }
-
-  // Filtered Forum Questions
-  const filteredForumQuestions = forumQuestions.filter((q) => {
-    // Criterion filter
-    if (forumCriterion === 'Erros Conhecidos' && !q.isKnownError) return false
-    if (forumCriterion === 'Resolvidos' && !q.hasBestAnswer) return false
-    if (forumCriterion === 'Abertos' && q.hasBestAnswer) return false
-
-    // Tag filter
-    if (forumTagFilter !== 'Todas' && q.tag !== forumTagFilter) return false
-
-    // Search filter
-    if (forumSearch) {
-      const query = forumSearch.toLowerCase()
-      const matchTitle = q.title.toLowerCase().includes(query)
-      const matchDesc = q.description.toLowerCase().includes(query)
-      const matchAuthor = q.author.toLowerCase().includes(query)
-      const matchTag = q.tag.toLowerCase().includes(query)
-      if (!matchTitle && !matchDesc && !matchAuthor && !matchTag) return false
-    }
-
-    return true
-  }).sort((a, b) => {
-    if (forumCriterion === 'Mais Votados') {
-      return b.votes - a.votes
-    }
-    return 0 // Keep default order
-  })
 
   // Filtered Common Errors
   const filteredCommonErrors = commonErrors.filter((err) => {
     if (errorFilterType === 'Críticos' && err.type !== 'error') return false
     if (errorFilterType === 'Avisos' && err.type !== 'warning') return false
     if (errorFilterType === 'Fórum' && err.source !== 'Fórum') return false
+    if (errorCategoryFilter !== 'Todas' && err.category !== errorCategoryFilter) return false
 
     if (errorSearch) {
       const q = errorSearch.toLowerCase()
@@ -908,193 +568,6 @@ export default function KnowledgeBase() {
               </div>
             )}
           </Card>
-
-          {/* Forum */}
-          <Card className="p-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-lg font-semibold text-slate-900">Fórum de Dúvidas & Incidentes</h3>
-                  <span className="px-2 py-0.5 bg-blue-100 text-blue-700 text-xs font-bold rounded-full">
-                    {filteredForumQuestions.length}
-                  </span>
-                </div>
-                <p className="text-sm text-slate-500">Colaboração em tempo real e documentação de soluções técnicas.</p>
-              </div>
-              <Button onClick={() => setShowNewQuestionModal(true)}>
-                <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                </svg>
-                Fazer uma Pergunta
-              </Button>
-            </div>
-
-            {/* Filter by criteria (Requirement: "vai ser necessário filrar por algum critério") */}
-            <div className="space-y-3 mb-5 border-y border-slate-100 py-3">
-              {/* Criterion tabs */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[
-                  { id: 'Todos', label: 'Todos os Tópicos' },
-                  { id: 'Erros Conhecidos', label: '🚨 Erros Conhecidos' },
-                  { id: 'Resolvidos', label: '✅ Resolvidos (Com Solução)' },
-                  { id: 'Abertos', label: '❓ Em Aberto' },
-                  { id: 'Mais Votados', label: '🔥 Mais Votados' }
-                ].map((crit) => (
-                  <button
-                    key={crit.id}
-                    onClick={() => setForumCriterion(crit.id as typeof forumCriterion)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                      forumCriterion === crit.id
-                        ? 'bg-blue-600 text-white shadow-sm'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
-                    {crit.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Search & Tag row */}
-              <div className="flex flex-col sm:flex-row gap-2">
-                <div className="relative flex-1">
-                  <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                  </svg>
-                  <input
-                    type="text"
-                    placeholder="Filtrar perguntas, soluções ou palavras-chave..."
-                    value={forumSearch}
-                    onChange={(e) => setForumSearch(e.target.value)}
-                    className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-blue-500 focus:bg-white"
-                  />
-                </div>
-                <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0">
-                  <span className="text-xs text-slate-400 whitespace-nowrap">Categoria:</span>
-                  <select
-                    value={forumTagFilter}
-                    onChange={(e) => setForumTagFilter(e.target.value)}
-                    className="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:outline-none focus:border-blue-500"
-                  >
-                    {availableTags.map((t) => (
-                      <option key={t} value={t}>{t}</option>
-                    ))}
-                  </select>
-                  {(forumCriterion !== 'Todos' || forumTagFilter !== 'Todas' || forumSearch) && (
-                    <button
-                      onClick={() => {
-                        setForumCriterion('Todos')
-                        setForumTagFilter('Todas')
-                        setForumSearch('')
-                      }}
-                      className="text-xs text-blue-600 hover:underline px-2 py-1 whitespace-nowrap"
-                    >
-                      Limpar
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Questions List */}
-            <div className="space-y-4">
-              {filteredForumQuestions.map((question) => {
-                const userVoted = votedQuestionIds.has(question.id)
-                return (
-                  <div
-                    key={question.id}
-                    onClick={() => handleOpenQuestion(question)}
-                    className="flex gap-4 p-4 bg-slate-50 rounded-xl hover:bg-slate-100/90 border border-transparent hover:border-blue-200 transition-all cursor-pointer group"
-                  >
-                    {/* Votes column */}
-                    <div className="flex flex-col items-center justify-center min-w-[50px] p-1">
-                      <button
-                        title={userVoted ? 'Remover voto' : 'Votar nesta dúvida'}
-                        onClick={(e) => handleVoteQuestion(e, question.id)}
-                        className={`p-2 rounded-lg transition-all ${
-                          userVoted
-                            ? 'bg-blue-600 text-white shadow-sm'
-                            : 'text-slate-400 hover:bg-slate-200 hover:text-blue-600'
-                        }`}
-                      >
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 15l7-7 7 7" />
-                        </svg>
-                      </button>
-                      <span className={`text-sm font-bold mt-1 ${userVoted ? 'text-blue-600 font-extrabold' : 'text-slate-900'}`}>
-                        {question.votes}
-                      </span>
-                      <span className="text-[10px] text-slate-500 font-medium">votos</span>
-                    </div>
-
-                    {/* Content */}
-                    <div className="flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                        <Badge variant="info">{question.tag}</Badge>
-                        {question.isKnownError && (
-                          <span className="px-2 py-0.5 bg-red-100 text-red-700 text-xs font-semibold rounded-full flex items-center gap-1">
-                            🚨 Erro Conhecido
-                          </span>
-                        )}
-                        <span className="text-xs text-slate-500">
-                          Perguntado por <strong className="text-slate-700">{question.author}</strong> • {question.time}
-                        </span>
-                      </div>
-
-                      <h4 className="font-semibold text-slate-900 mb-1 group-hover:text-blue-600 transition-colors">
-                        {question.title}
-                      </h4>
-                      <TopicMediaPreview content={question.description} clampLines={2} className="mb-3" />
-
-                      <div className="flex items-center gap-5 text-xs text-slate-500">
-                        <span className="flex items-center gap-1.5 font-medium">
-                          <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                          </svg>
-                          {question.answers} {question.answers === 1 ? 'Resposta' : 'Respostas'}
-                        </span>
-                        <span className="flex items-center gap-1.5 font-medium">
-                          <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                          </svg>
-                          {question.views} Visualizações
-                        </span>
-                        {question.hasBestAnswer && (
-                          <span className="flex items-center gap-1 text-green-700 font-semibold bg-green-50 px-2 py-0.5 rounded">
-                            <svg className="w-3.5 h-3.5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-                            </svg>
-                            Solução Aprovada
-                          </span>
-                        )}
-                      </div>
-
-                      {question.hasBestAnswer && question.comments.find((c) => c.isSolution) && (
-                        <div className="mt-3 p-3 bg-green-50/80 border border-green-200 rounded-lg">
-                          <p className="text-xs text-green-800 font-semibold flex items-center gap-1">
-                            <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                            </svg>
-                            Resposta Selecionada / Solução:
-                          </p>
-                          <p className="text-xs text-green-700 mt-1 line-clamp-2">
-                            {question.comments.find((c) => c.isSolution)?.content}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
-
-              {filteredForumQuestions.length === 0 && (
-                <div className="p-8 text-center bg-slate-50 rounded-xl text-slate-500">
-                  <p className="font-semibold text-slate-700">Nenhum tópico encontrado com esses critérios.</p>
-                  <p className="text-xs mt-1">Tente ajustar a busca ou selecione outra categoria.</p>
-                </div>
-              )}
-            </div>
-          </Card>
         </div>
 
         {/* Right column - 1/3 width (Erros Conhecidos) */}
@@ -1102,12 +575,22 @@ export default function KnowledgeBase() {
           <Card className="p-6">
             <div className="flex items-center justify-between mb-1">
               <p className="text-xs text-slate-500 uppercase tracking-wide font-semibold">Resolução Rápida</p>
-              <button
-                onClick={() => setShowNewErrorModal(true)}
-                className="text-xs text-blue-600 hover:underline font-semibold"
-              >
-                + Novo Erro
-              </button>
+              <div className="flex items-center gap-2">
+                {isAdmin && (
+                  <button
+                    onClick={() => setShowKbAddCategoryModal(true)}
+                    className="text-xs text-slate-600 hover:text-blue-600 hover:underline font-medium"
+                  >
+                    + Categoria
+                  </button>
+                )}
+                <button
+                  onClick={() => setShowNewErrorModal(true)}
+                  className="text-xs text-blue-600 hover:underline font-semibold"
+                >
+                  + Novo Erro
+                </button>
+              </div>
             </div>
             <h3 className="text-lg font-semibold text-slate-900 mb-3">Erros Conhecidos</h3>
 
@@ -1126,18 +609,30 @@ export default function KnowledgeBase() {
               ))}
             </div>
 
-            {/* Error Search */}
-            <div className="relative mb-3">
-              <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-              <input
-                type="text"
-                placeholder="Pesquisar incidentes conhecidos..."
-                value={errorSearch}
-                onChange={(e) => setErrorSearch(e.target.value)}
-                className="w-full pl-8 pr-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-blue-500"
-              />
+            {/* Error Search & Category Filter */}
+            <div className="space-y-2 mb-3">
+              <div className="relative">
+                <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                <input
+                  type="text"
+                  placeholder="Pesquisar incidentes conhecidos..."
+                  value={errorSearch}
+                  onChange={(e) => setErrorSearch(e.target.value)}
+                  className="w-full pl-8 pr-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <select
+                value={errorCategoryFilter}
+                onChange={(e) => setErrorCategoryFilter(e.target.value)}
+                className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 focus:outline-none focus:border-blue-500"
+              >
+                <option value="Todas">Todas as Categorias de Erros</option>
+                {errorCategories.map((cat) => (
+                  <option key={cat} value={cat}>{cat}</option>
+                ))}
+              </select>
             </div>
 
             {/* Error List */}
@@ -1190,277 +685,6 @@ export default function KnowledgeBase() {
           </Card>
         </div>
       </div>
-
-      {/* MODAL 1: Forum Question Detail & Comments & Solution Marking */}
-      {selectedQuestion && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col animate-in fade-in zoom-in-95 duration-200">
-            {/* Modal Header */}
-            <div className="p-6 border-b border-slate-100 flex items-start justify-between">
-              <div className="flex-1 pr-4">
-                <div className="flex flex-wrap items-center gap-2 mb-2">
-                  <Badge variant="info">{selectedQuestion.tag}</Badge>
-                  {selectedQuestion.isKnownError && (
-                    <span className="px-2 py-0.5 bg-red-100 text-red-700 text-xs font-bold rounded-full">
-                      🚨 Erro Conhecido Documentado
-                    </span>
-                  )}
-                  <span className="text-xs text-slate-500">
-                    Publicado por <strong>{selectedQuestion.author}</strong> {selectedQuestion.time}
-                  </span>
-                </div>
-                <h2 className="text-xl font-bold text-slate-900 leading-snug">{selectedQuestion.title}</h2>
-              </div>
-              <button
-                onClick={() => setSelectedQuestion(null)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
-              >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-
-            {/* Modal Scrollable Body */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-6">
-              {/* Question Text */}
-              <div className="p-4 bg-slate-50 rounded-xl text-sm text-slate-800 leading-relaxed border border-slate-100">
-                <DescriptionRenderer content={selectedQuestion.description} />
-              </div>
-
-              {/* Action Bar (Votes, Views, Classify as Known Error) */}
-              <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 border border-slate-200 rounded-xl">
-                <div className="flex items-center gap-4 text-xs text-slate-600">
-                  <button
-                    onClick={(e) => handleVoteQuestion(e, selectedQuestion.id)}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-all ${
-                      votedQuestionIds.has(selectedQuestion.id)
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                    }`}
-                  >
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 15l7-7 7 7" />
-                    </svg>
-                    {selectedQuestion.votes} Votos
-                  </button>
-                  <span className="flex items-center gap-1 font-medium">
-                    <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                    </svg>
-                    {selectedQuestion.views} visualizações
-                  </span>
-                </div>
-
-                {/* Mark as Known Error & Delete buttons */}
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => handleToggleKnownErrorFlag(selectedQuestion)}
-                    className={`text-xs font-semibold px-3 py-1.5 rounded-lg border transition-all flex items-center gap-1.5 ${
-                      selectedQuestion.isKnownError
-                        ? 'bg-red-50 border-red-300 text-red-700 hover:bg-red-100'
-                        : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    <svg className="w-4 h-4 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                    </svg>
-                    {selectedQuestion.isKnownError ? 'Classificado como Erro Conhecido' : 'Classificar como Erro Conhecido'}
-                  </button>
-                  <button
-                    onClick={() => handleDeleteQuestion(selectedQuestion.id)}
-                    title="Excluir Tópico"
-                    className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 transition-colors inline-flex items-center gap-1"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" /> Excluir
-                  </button>
-                </div>
-              </div>
-
-              {/* Answers and Comments Section */}
-              <div className="space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                  <h4 className="font-bold text-slate-900 text-base flex items-center gap-2">
-                    Respostas & Soluções ({selectedQuestion.comments.length})
-                  </h4>
-                  {selectedQuestion.hasBestAnswer && (
-                    <span className="text-xs text-green-700 font-semibold bg-green-100 px-2.5 py-0.5 rounded-full inline-flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Solução Validada
-                    </span>
-                  )}
-                </div>
-
-                {selectedQuestion.comments.map((comment) => (
-                  <div
-                    key={comment.id}
-                    className={`p-4 rounded-xl border transition-all ${
-                      comment.isSolution
-                        ? 'bg-green-50/80 border-green-300 shadow-sm'
-                        : 'bg-white border-slate-200'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2">
-                        <div className="w-7 h-7 bg-blue-600 text-white rounded-full flex items-center justify-center text-xs font-bold">
-                          {comment.author.charAt(0).toUpperCase()}
-                        </div>
-                        <span className="text-sm font-semibold text-slate-900">{comment.author}</span>
-                        <span className="text-xs text-slate-400">• {comment.time}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => handleVoteComment(comment.id)}
-                          className="text-xs px-2 py-1 rounded bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-600 font-semibold transition-colors inline-flex items-center gap-1"
-                          title="Curtir resposta"
-                        >
-                          <ThumbsUp className="w-3.5 h-3.5" /> {comment.votes || 0}
-                        </button>
-                        {comment.isSolution && (
-                          <span className="px-2 py-0.5 bg-green-200 text-green-800 text-[11px] font-bold rounded-full inline-flex items-center gap-1">
-                            <Star className="w-3 h-3 fill-green-800" /> Solução Selecionada
-                          </span>
-                        )}
-                        <button
-                          onClick={() => handleToggleCommentSolution(comment.id)}
-                          className={`text-xs px-2 py-1 rounded transition-colors ${
-                            comment.isSolution
-                              ? 'text-red-600 hover:bg-red-50'
-                              : 'text-green-700 hover:bg-green-100 font-medium'
-                          }`}
-                        >
-                          {comment.isSolution ? 'Desmarcar Solução' : 'Marcar como Solução'}
-                        </button>
-                        <button
-                          onClick={() => handleDeleteComment(comment.id)}
-                          title="Excluir resposta"
-                          className="text-xs text-slate-400 hover:text-red-600 p-1"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="pl-9">
-                      <DescriptionRenderer content={comment.content} />
-                    </div>
-                  </div>
-                ))}
-
-                {selectedQuestion.comments.length === 0 && (
-                  <p className="text-xs text-slate-500 text-center py-4">
-                    Ainda não há respostas para esta pergunta. Seja o primeiro a ajudar!
-                  </p>
-                )}
-              </div>
-
-              {/* Form: Add Comment */}
-              <form onSubmit={handleAddComment} className="border-t border-slate-100 pt-4 space-y-3">
-                <DescriptionField
-                  label="Adicionar Resposta Técnica"
-                  placeholder="Escreva orientações detalhadas, comandos, resoluções testadas... Cole prints (Ctrl+V) ou insira imagens."
-                  value={commentText}
-                  onChange={setCommentText}
-                  rows={3}
-                  required
-                />
-                <div className="flex items-center justify-between">
-                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={markAsSolution}
-                      onChange={(e) => setMarkAsSolution(e.target.checked)}
-                      className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4"
-                    />
-                    <span>Marcar esta resposta como a Solução Recomendada</span>
-                  </label>
-                  <Button type="submit" size="sm">
-                    Publicar Resposta
-                  </Button>
-                </div>
-              </form>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL 2: Create New Forum Question */}
-      {showNewQuestionModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-xl font-bold text-slate-900">Fazer uma Pergunta no Fórum</h3>
-              <button onClick={() => setShowNewQuestionModal(false)} className="text-slate-400 hover:text-slate-600">
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateQuestion} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Título da Dúvida ou Incidente *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ex: Como configurar webhook de pagamentos em produção?"
-                  value={newQTitle}
-                  onChange={(e) => setNewQTitle(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Categoria / Tag *</label>
-                <select
-                  value={newQTag}
-                  onChange={(e) => setNewQTag(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-500"
-                >
-                  <option value="Integrações">Integrações</option>
-                  <option value="Tecnologia & DevOps">Tecnologia & DevOps</option>
-                  <option value="Recursos Humanos">Recursos Humanos</option>
-                  <option value="Marketing">Marketing</option>
-                  <option value="Infraestrutura">Infraestrutura</option>
-                  <option value="Editorial">Editorial</option>
-                </select>
-              </div>
-
-              <DescriptionField
-                label="Descrição e Detalhes"
-                required
-                rows={4}
-                placeholder="Explique o contexto, passos para reproduzir, mensagens de erro e o que já foi tentado... Você pode colar prints de tela (Ctrl+V) ou inserir imagens."
-                value={newQDescription}
-                onChange={setNewQDescription}
-              />
-
-              <div className="p-3 bg-red-50 border border-red-200 rounded-lg">
-                <label className="flex items-start gap-2.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={newQIsError}
-                    onChange={(e) => setNewQIsError(e.target.checked)}
-                    className="mt-0.5 rounded text-red-600 focus:ring-red-500 w-4 h-4"
-                  />
-                  <div>
-                    <span className="text-xs font-bold text-red-900 block">Classificar como Erro Conhecido / Incidente</span>
-                    <span className="text-[11px] text-red-700 block">
-                      Este tópico será automaticamente listado na central de Erros Conhecidos para que outros colaboradores encontrem a solução rapidamente.
-                    </span>
-                  </div>
-                </label>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                <Button type="button" variant="outline" onClick={() => setShowNewQuestionModal(false)}>
-                  Cancelar
-                </Button>
-                <Button type="submit">Publicar Tópico</Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* MODAL 3: Known Error Solution View */}
       {selectedError && (
@@ -1526,11 +750,9 @@ export default function KnowledgeBase() {
                 {selectedError.relatedForumId && (
                   <button
                     onClick={() => {
-                      const q = forumQuestions.find((fq) => fq.id === selectedError.relatedForumId)
-                      if (q) {
-                        setSelectedError(null)
-                        handleOpenQuestion(q)
-                      }
+                      const qId = selectedError.relatedForumId
+                      setSelectedError(null)
+                      navigate(`/forum?questionId=${qId}`)
                     }}
                     className="text-xs text-blue-600 hover:underline font-semibold flex items-center gap-1"
                   >
@@ -1542,9 +764,9 @@ export default function KnowledgeBase() {
                 )}
                 <button
                   onClick={() => handleDeleteKnownError(selectedError.id)}
-                  className="text-xs text-red-600 hover:underline font-semibold"
+                  className="text-xs text-red-600 hover:underline font-semibold inline-flex items-center gap-1"
                 >
-                  🗑️ Excluir Erro
+                  <Trash2 className="w-3.5 h-3.5" /> Excluir Erro
                 </button>
               </div>
               <Button onClick={() => setSelectedError(null)}>Fechar</Button>
@@ -1660,16 +882,26 @@ export default function KnowledgeBase() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Categoria</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-sm font-medium text-slate-700">Categoria</label>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setShowKbAddCategoryModal(true)}
+                        className="text-xs font-semibold text-blue-600 hover:underline"
+                      >
+                        + Nova Categoria
+                      </button>
+                    )}
+                  </div>
                   <select
                     value={newErrorCat}
                     onChange={(e) => setNewErrorCat(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
                   >
-                    <option value="Tecnologia & DevOps">Tecnologia & DevOps</option>
-                    <option value="Integrações">Integrações</option>
-                    <option value="Infraestrutura">Infraestrutura</option>
-                    <option value="Segurança">Segurança</option>
+                    {errorCategories.map((cat) => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -1696,7 +928,9 @@ export default function KnowledgeBase() {
                 <Button type="button" variant="outline" onClick={() => setShowNewErrorModal(false)}>
                   Cancelar
                 </Button>
-                <Button type="submit">Cadastrar no Catálogo</Button>
+                <Button type="submit" disabled={isSubmittingError}>
+                  {isSubmittingError ? 'Cadastrando...' : 'Cadastrar no Catálogo'}
+                </Button>
               </div>
             </form>
           </div>
@@ -1856,15 +1090,22 @@ export default function KnowledgeBase() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault()
-                if (!newKbCategoryName.trim()) return
+                const trimmed = newKbCategoryName.trim()
+                if (isSubmittingCategory || !trimmed) return
+                setIsSubmittingCategory(true)
                 try {
-                  await categoriesApi.create({ name: newKbCategoryName.trim() }, token || undefined)
+                  await categoriesApi.create({ name: trimmed }, token || undefined)
                 } catch {
                   // fallback
+                } finally {
+                  setAvailableTags((prev) => Array.from(new Set([...prev, trimmed])))
+                  setErrorCategories((prev) => Array.from(new Set([...prev, trimmed])))
+                  setNewErrorCat(trimmed)
+                  setNewKbCategoryName('')
+                  setShowKbAddCategoryModal(false)
+                  setIsSubmittingCategory(false)
+                  showToast('Categoria adicionada com sucesso!', { type: 'success', subtitle: trimmed })
                 }
-                setAvailableTags((prev) => Array.from(new Set([...prev, newKbCategoryName.trim()])))
-                setNewKbCategoryName('')
-                setShowKbAddCategoryModal(false)
               }}
               className="space-y-4"
             >
@@ -1883,7 +1124,9 @@ export default function KnowledgeBase() {
                 <Button type="button" variant="outline" onClick={() => setShowKbAddCategoryModal(false)}>
                   Cancelar
                 </Button>
-                <Button type="submit">Salvar Categoria</Button>
+                <Button type="submit" disabled={isSubmittingCategory}>
+                  {isSubmittingCategory ? 'Salvando...' : 'Salvar Categoria'}
+                </Button>
               </div>
             </form>
           </Card>

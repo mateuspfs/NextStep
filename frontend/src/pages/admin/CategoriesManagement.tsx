@@ -39,8 +39,10 @@ export default function CategoriesManagement() {
     setIsSaving(true)
     try {
       await categoriesApi.create(newCategory, token || undefined)
+      const createdName = newCategory.name.trim()
       setShowModal(false)
       setNewCategory({ name: '', description: '' })
+      showToast('Categoria adicionada com sucesso!', { type: 'success', subtitle: createdName })
       refetch()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao criar categoria')
@@ -56,8 +58,10 @@ export default function CategoriesManagement() {
     setIsSaving(true)
     try {
       await categoriesApi.update(editingCategory.id, newCategory, token || undefined)
+      const updatedName = newCategory.name.trim()
       setEditingCategory(null)
       setNewCategory({ name: '', description: '' })
+      showToast('Categoria atualizada com sucesso!', { type: 'success', subtitle: updatedName })
       refetch()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao atualizar categoria')

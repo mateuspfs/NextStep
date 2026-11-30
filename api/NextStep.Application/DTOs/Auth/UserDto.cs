@@ -11,5 +11,7 @@ public class UserDto
     public UserRole Role { get; set; }
     public int NexPoints { get; set; }
     public bool MustChangePassword { get; set; }
+    public bool PasswordResetRequested { get; set; }
+    public DateTime? PasswordResetRequestedAt { get; set; }
     public DateTime CreatedAt { get; set; }
 }

@@ -12,6 +12,9 @@ public class User
     public string? PhotoUrl { get; set; }
     public UserRole Role { get; set; }
     public int NexPoints { get; set; }
+    public bool MustChangePassword { get; set; }
+    public bool PasswordResetRequested { get; set; }
+    public DateTime? PasswordResetRequestedAt { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using NextStep.Application.Interfaces.Services;
 using NextStep.Domain.Entities;
 using NextStep.Infrastructure.Data;
 
@@ -16,10 +17,12 @@ namespace NextStep.API.Controllers;
 public class ProcessesController : ControllerBase
 {
     private readonly NextStepDbContext _context;
+    private readonly IUserStatsService _userStatsService;
 
-    public ProcessesController(NextStepDbContext context)
+    public ProcessesController(NextStepDbContext context, IUserStatsService userStatsService)
     {
         _context = context;
+        _userStatsService = userStatsService;
     }
 
     [HttpGet]
@@ -64,7 +67,7 @@ public class ProcessesController : ControllerBase
     }
 
     [HttpPost("{id:guid}/approve")]
-    [AllowAnonymous]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Approve(Guid id)
     {
         var process = await _context.Processes
@@ -73,14 +76,21 @@ public class ProcessesController : ControllerBase
             .FirstOrDefaultAsync(p => p.Id == id);
         if (process == null) return NotFound();
 
+        var wasPending = process.Status == ProcessStatus.Pending;
         process.Status = ProcessStatus.Approved;
         process.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
+
+        if (wasPending && process.AuthorId != Guid.Empty)
+        {
+            await _userStatsService.AddXpAsync(process.AuthorId, 50);
+        }
+
         return Ok(MapProcess(process));
     }
 
     [HttpPost("{id:guid}/reject")]
-    [AllowAnonymous]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Reject(Guid id)
     {
         var process = await _context.Processes

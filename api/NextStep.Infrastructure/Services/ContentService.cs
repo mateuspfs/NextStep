@@ -13,13 +13,16 @@ namespace NextStep.Infrastructure.Services;
 public class ContentService : IContentService
 {
     private readonly IContentRepository _contentRepository;
+    private readonly IUserStatsService _userStatsService;
     private readonly ILogger<ContentService> _logger;
 
     public ContentService(
         IContentRepository contentRepository,
+        IUserStatsService userStatsService,
         ILogger<ContentService> logger)
     {
         _contentRepository = contentRepository;
+        _userStatsService = userStatsService;
         _logger = logger;
     }
 
@@ -35,7 +38,7 @@ public class ContentService : IContentService
             CategoryId = request.CategoryId,
             ImageUrl = request.ImageUrl,
             AuthorId = authorId,
-            Status = ContentStatus.Approved,
+            Status = authorRole == UserRole.Admin ? ContentStatus.Approved : ContentStatus.Pending,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };
@@ -55,9 +58,23 @@ public class ContentService : IContentService
         var content = await _contentRepository.GetByIdAsync(id);
         if (content == null) return false;
 
+        var wasPending = content.Status == ContentStatus.Pending;
         content.Status = ContentStatus.Approved;
         content.UpdatedAt = DateTime.UtcNow;
         await _contentRepository.UpdateAsync(content);
+
+        if (wasPending && content.AuthorId != Guid.Empty)
+        {
+            try
+            {
+                await _userStatsService.AddXpAsync(content.AuthorId, 50);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Aviso ao creditar NexPoints na aprovação do conteúdo {ContentId}", content.Id);
+            }
+        }
+
         return true;
     }
 
