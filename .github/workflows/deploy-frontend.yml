@@ -1,11 +1,13 @@
-name: Deploy Frontend to AWS S3
+name: Deploy Frontend to AWS S3 (Desativado - Esqueleto)
 
+# Gatilhos automáticos desativados pois a aplicação está hospedada em outro ambiente.
+# Este arquivo é mantido apenas como esqueleto/referência de pipeline (execução somente manual).
 on:
-  push:
-    branches: [ main ]
-    paths:
-      - 'frontend/**'
-      - '.github/workflows/deploy-frontend.yml'
+  # push:
+  #   branches: [ main ]
+  #   paths:
+  #     - 'frontend/**'
+  #     - '.github/workflows/deploy-frontend.yml'
   workflow_dispatch:
 
 jobs:

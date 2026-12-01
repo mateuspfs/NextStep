@@ -1,13 +1,15 @@
-name: Deploy API to AWS EC2
+name: Deploy API to AWS EC2 (Desativado - Esqueleto)
 
+# Gatilhos automáticos desativados pois a aplicação está hospedada em outro ambiente.
+# Este arquivo é mantido apenas como esqueleto/referência de pipeline (execução somente manual).
 on:
-  push:
-    branches: [ main ]
-    paths:
-      - 'api/**'
-      - 'Dockerfile'
-      - 'docker-compose.prod.yml'
-      - '.github/workflows/deploy-api.yml'
+  # push:
+  #   branches: [ main ]
+  #   paths:
+  #     - 'api/**'
+  #     - 'Dockerfile'
+  #     - 'docker-compose.prod.yml'
+  #     - '.github/workflows/deploy-api.yml'
   workflow_dispatch:
 
 jobs:

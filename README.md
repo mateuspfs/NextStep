@@ -206,6 +206,15 @@ O banco de dados é populado automaticamente com dados iniciais ao iniciar a API
 - HTTPS obrigatório no App Service
 - Health check configurado no Docker
 
+## CI/CD (GitHub Actions)
+
+> **Status:** Desativado (gatilhos automáticos removidos).
+
+Como a aplicação está hospedada atualmente em outro ambiente, os workflows do GitHub Actions em `.github/workflows/` (`deploy-api.yml` e `deploy-frontend.yml`) foram mantidos **apenas como esqueleto/referência** de pipeline de deploy (AWS ECR/EC2 e S3).
+
+- Os gatilhos automáticos (`push`) foram comentados/removidos para evitar execuções indesejadas a cada commit.
+- Caso seja necessário reativar ou testar manualmente no futuro, os arquivos mantêm o esqueleto completo com `workflow_dispatch` (disparo manual) e os blocos `push` comentados para fácil restauração.
+
 ## Contribuição
 
 Este é um projeto acadêmico (TCC) da Fatec Praia Grande.
