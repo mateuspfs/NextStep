@@ -16,7 +16,7 @@ public class GeminiAiService : IGeminiAiService
 {
     private const string InteractionsEndpoint = "https://generativelanguage.googleapis.com/v1beta/interactions";
     private const string ApiRevisionHeader = "2026-05-20";
-    private const string DefaultModel = "gemini-4-hydrogen";
+    private const string DefaultModel = "gemini-3.8-flash";
 
     private readonly HttpClient _httpClient;
     private readonly ILogger<GeminiAiService> _logger;
@@ -276,7 +276,7 @@ public class GeminiAiService : IGeminiAiService
         string userPrompt,
         bool expectJson)
     {
-        var fallbackModels = new[] { "gemini-2.5-flash", "gemini-2.0-flash" };
+        var fallbackModels = new[] { "gemini-3.8-flash", "gemini-3.5-flash", "gemini-2.5-flash" };
         foreach (var fallbackModel in fallbackModels)
         {
             try
