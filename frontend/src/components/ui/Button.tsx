@@ -56,12 +56,6 @@ export default function Button({
     lastClickRef.current = now
 
     if (!onClick) {
-      if (props.type === 'submit' && effectiveCooldownMs > 0) {
-        setIsPending(true)
-        window.setTimeout(() => {
-          setIsPending(false)
-        }, effectiveCooldownMs)
-      }
       return
     }
 
