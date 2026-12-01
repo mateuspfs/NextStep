@@ -27,7 +27,6 @@ import { getDashboardConfig, saveDashboardConfig, getItemVote } from '../utils/n
 import { showToast } from '../utils/toast'
 import Card from '../components/ui/Card'
 import Badge from '../components/ui/Badge'
-import ProgressBar from '../components/ui/ProgressBar'
 import Button from '../components/ui/Button'
 import DescriptionRenderer from '../components/ui/DescriptionRenderer'
 import TopicMediaPreview from '../components/ui/TopicMediaPreview'
@@ -85,6 +84,17 @@ export default function Dashboard() {
         }))
         setAllProcesses(mapped)
         setRecentProcesses(mapped.slice(0, 5))
+      }
+    }).catch(() => {})
+
+    processesApi.getDashboardConfig(token || undefined).then((cfg) => {
+      if (mounted && cfg) {
+        const normalized = {
+          featuredProcessId: cfg.featuredProcessId || undefined,
+          mainProcessIds: cfg.mainProcessIds && cfg.mainProcessIds.length > 0 ? cfg.mainProcessIds : undefined,
+        }
+        setDashConfig(normalized)
+        saveDashboardConfig(normalized)
       }
     }).catch(() => {})
 
@@ -338,14 +348,10 @@ export default function Dashboard() {
                 <h4 className="text-2xl font-extrabold text-slate-900">
                   {userPosition ? `${userPosition}º Lugar` : 'Sem posição'}
                 </h4>
-                <p className="text-sm text-slate-500 mt-1">{stats.totalXp} XP acumulados</p>
-                <div className="mt-4">
-                  <div className="flex items-center justify-between text-sm mb-1">
-                    <span className="text-slate-600">Próximo nível</span>
-                    <span className="font-medium text-slate-900">{stats.xpToNextLevel} XP</span>
-                  </div>
-                  <ProgressBar value={stats.totalXp} max={stats.currentLevel * 100} />
-                </div>
+                <p className="text-sm font-semibold text-blue-600 mt-1">{stats.totalXp} XP acumulados</p>
+                <p className="text-xs text-slate-500 mt-2">
+                  Classificação geral definida exclusivamente pela sua quantidade total de XP.
+                </p>
               </div>
             </Card>
           ) : isAdmin ? (
@@ -436,11 +442,20 @@ export default function Dashboard() {
             <div className="max-h-72 overflow-y-auto space-y-2">
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   const updated = { ...dashConfig, featuredProcessId: undefined }
                   setDashConfig(updated)
                   saveDashboardConfig(updated)
+                  try {
+                    await processesApi.saveDashboardConfig(
+                      { featuredProcessId: null, mainProcessIds: updated.mainProcessIds || [] },
+                      token || undefined
+                    )
+                  } catch {
+                    // local cache already updated
+                  }
                   setShowSelectFeaturedModal(false)
+                  showToast('Processo em destaque voltou ao modo automático!', { type: 'success' })
                 }}
                 className={`w-full text-left p-3 rounded-lg border text-xs font-semibold flex items-center gap-2 ${
                   !dashConfig.featuredProcessId ? 'border-blue-500 bg-blue-50 text-blue-900' : 'border-slate-200 hover:bg-slate-50'
@@ -452,12 +467,20 @@ export default function Dashboard() {
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
                     const updated = { ...dashConfig, featuredProcessId: String(p.id) }
                     setDashConfig(updated)
                     saveDashboardConfig(updated)
+                    try {
+                      await processesApi.saveDashboardConfig(
+                        { featuredProcessId: String(p.id), mainProcessIds: updated.mainProcessIds || [] },
+                        token || undefined
+                      )
+                    } catch {
+                      // local cache already updated
+                    }
                     setShowSelectFeaturedModal(false)
-                    showToast('Processo em destaque atualizado!', { type: 'success', subtitle: p.title })
+                    showToast('Processo em destaque atualizado para todos os usuários!', { type: 'success', subtitle: p.title })
                   }}
                   className={`w-full text-left p-3 rounded-lg border ${
                     String(dashConfig.featuredProcessId) === String(p.id)
@@ -522,9 +545,20 @@ export default function Dashboard() {
             <div className="flex justify-end gap-2">
               <Button
                 size="sm"
-                onClick={() => {
+                onClick={async () => {
+                  try {
+                    await processesApi.saveDashboardConfig(
+                      {
+                        featuredProcessId: dashConfig.featuredProcessId || null,
+                        mainProcessIds: dashConfig.mainProcessIds || [],
+                      },
+                      token || undefined
+                    )
+                  } catch {
+                    // local cache already updated
+                  }
                   setShowSelectMainListModal(false)
-                  showToast('Lista de principais processos salva!', { type: 'success' })
+                  showToast('Lista de principais processos salva para todos os usuários!', { type: 'success' })
                 }}
               >
                 Concluir

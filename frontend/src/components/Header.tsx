@@ -3,7 +3,8 @@ import { useNavigate, Link, useLocation } from 'react-router-dom'
 import { Search, HelpCircle, Zap, Bell, Settings, LogOut, X, Menu } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useUser } from '../contexts/UserContext'
-import { processesApi, quizzesApi, forumApi, resolveMediaUrl } from '../services/api'
+import { processesApi, quizzesApi, forumApi, caseStudiesApi, usersApi, resolveMediaUrl } from '../services/api'
+import { getNexPRedemptions } from '../utils/nexpStore'
 
 interface SearchItem {
   id: string
@@ -92,103 +93,268 @@ export default function Header({ onOpenPasswordReset, onOpenMobileMenu }: Header
       quizzesApi.getAll(token || undefined),
       forumApi.getQuestions(token || undefined),
       forumApi.getKnownErrors(token || undefined),
-    ]).then(([procRes, quizRes, forumRes, errRes]) => {
-      const dynamic: SearchItem[] = [...baseItems]
-      if (procRes.status === 'fulfilled' && procRes.value) {
-        procRes.value.forEach((p) =>
-          dynamic.push({
-            id: `proc-${p.id}`,
-            title: p.title,
-            subtitle: `${p.category} • ${p.subtitle}`,
-            type: 'Processo',
+      caseStudiesApi.getAll(token || undefined),
+      !isAdmin && token ? caseStudiesApi.getMySubmissions(token) : Promise.resolve([]),
+      !isAdmin && token ? processesApi.getMySubmissions(token) : Promise.resolve([]),
+      !isAdmin && token ? processesApi.getMyReviews(token) : Promise.resolve([]),
+      isAdmin && token ? processesApi.getPending(token) : Promise.resolve([]),
+      isAdmin && token ? caseStudiesApi.getPending(token) : Promise.resolve([]),
+      isAdmin && token ? processesApi.getPendingReviews(token) : Promise.resolve([]),
+      isAdmin && token ? quizzesApi.getPendingXp(token) : Promise.resolve([]),
+      isAdmin && token ? usersApi.getAll(token) : Promise.resolve([]),
+    ]).then(
+      ([
+        procRes,
+        quizRes,
+        forumRes,
+        errRes,
+        kbRes,
+        myContRes,
+        myProcRes,
+        myRevRes,
+        pendProcRes,
+        pendContRes,
+        pendRevRes,
+        pendXpRes,
+        allUsersRes,
+      ]) => {
+        const dynamic: SearchItem[] = [...baseItems]
+        if (procRes.status === 'fulfilled' && procRes.value) {
+          procRes.value.forEach((p) =>
+            dynamic.push({
+              id: `proc-${p.id}`,
+              title: p.title,
+              subtitle: `${p.category} • ${p.subtitle}`,
+              type: 'Processo',
+              path: '/processes',
+            })
+          )
+        }
+        if (quizRes.status === 'fulfilled' && quizRes.value) {
+          quizRes.value.forEach((q) =>
+            dynamic.push({
+              id: `quiz-${q.id}`,
+              title: q.title,
+              subtitle: `${q.questionsCount} questões • +${q.xpAmount} XP`,
+              type: 'Atividade',
+              path: '/training',
+            })
+          )
+        }
+        if (forumRes.status === 'fulfilled' && forumRes.value) {
+          forumRes.value.forEach((q) =>
+            dynamic.push({
+              id: `forum-${q.id}`,
+              title: q.title,
+              subtitle: `Fórum • ${q.tag}`,
+              type: 'Fórum',
+              path: '/forum',
+            })
+          )
+        }
+        if (errRes.status === 'fulfilled' && errRes.value) {
+          errRes.value.forEach((e) =>
+            dynamic.push({
+              id: `err-${e.id}`,
+              title: e.title,
+              subtitle: `Erro Conhecido • ${e.category}`,
+              type: 'Erro Conhecido',
+              path: '/knowledge',
+            })
+          )
+        }
+        setSearchItems(dynamic)
+
+        const dynNotifs: NotificationItem[] = []
+        if (user?.mustChangePassword) {
+          dynNotifs.push({
+            id: 'notif-pwd-reset',
+            title: 'Pendência: Redefinir Senha Temporária',
+            description:
+              'Você está usando a senha gerada pelo Admin. Clique aqui para definir sua própria senha pessoal.',
+            time: 'urgente',
+            read: false,
+            path: '/profile?tab=settings',
+          })
+        }
+
+        // Notificações administrativas de itens pendentes
+        if (isAdmin) {
+          const resetCount =
+            allUsersRes.status === 'fulfilled' && Array.isArray(allUsersRes.value)
+              ? allUsersRes.value.filter((u) => u.passwordResetRequested).length
+              : 0
+          if (resetCount > 0) {
+            dynNotifs.push({
+              id: 'notif-admin-pwd-resets',
+              title: `${resetCount} solicitação(ões) de reset de senha`,
+              description: 'Colaboradores solicitaram redefinição de senha no Painel de Usuários.',
+              time: 'pendente',
+              read: false,
+              path: '/admin/users',
+            })
+          }
+
+          const pendTotal =
+            (pendProcRes.status === 'fulfilled' ? pendProcRes.value.length : 0) +
+            (pendContRes.status === 'fulfilled' ? pendContRes.value.length : 0) +
+            (pendRevRes.status === 'fulfilled' ? pendRevRes.value.length : 0) +
+            (pendXpRes.status === 'fulfilled' ? pendXpRes.value.length : 0) +
+            getNexPRedemptions().filter((r) => r.status === 'Pending').length
+          if (pendTotal > 0) {
+            dynNotifs.push({
+              id: 'notif-admin-approvals',
+              title: `${pendTotal} solicitação(ões) aguardando aprovação`,
+              description: 'Há processos, revisões, conteúdos, atividades ou resgates pendentes de análise.',
+              time: 'pendente',
+              read: false,
+              path: '/admin/approvals',
+            })
+          }
+        } else {
+          // Notificações de aprovação/reprovação das submissões do colaborador
+          if (myContRes.status === 'fulfilled' && Array.isArray(myContRes.value)) {
+            myContRes.value
+              .filter((c) => c.status === 1 || c.status === 2)
+              .slice(0, 2)
+              .forEach((c) => {
+                dynNotifs.push({
+                  id: `notif-my-cont-${c.id}-${c.status}`,
+                  title: c.status === 1 ? 'Conteúdo Aprovado (+50 NexP)' : 'Conteúdo Reprovado pelo ADM',
+                  description:
+                    c.status === 2 && c.rejectionReason
+                      ? `"${c.title}" — Motivo: ${c.rejectionReason}`
+                      : `"${c.title}" foi ${c.status === 1 ? 'publicado na Base de Conhecimento' : 'reprovado'}.`,
+                  time: 'status',
+                  read: false,
+                  path: '/profile?tab=submissions',
+                })
+              })
+          }
+
+          if (myProcRes.status === 'fulfilled' && Array.isArray(myProcRes.value)) {
+            myProcRes.value
+              .filter((p) => p.rawStatus === 'Approved' || p.rawStatus === 'Rejected')
+              .slice(0, 2)
+              .forEach((p) => {
+                const approved = p.rawStatus === 'Approved'
+                dynNotifs.push({
+                  id: `notif-my-proc-${p.id}-${p.rawStatus}`,
+                  title: approved ? 'Processo Aprovado (+50 NexP)' : 'Processo Reprovado pelo ADM',
+                  description:
+                    !approved && p.rejectionReason
+                      ? `"${p.title}" — Motivo: ${p.rejectionReason}`
+                      : `"${p.title}" foi ${approved ? 'homologado na Central de Processos' : 'reprovado'}.`,
+                  time: 'status',
+                  read: false,
+                  path: '/processes',
+                })
+              })
+          }
+
+          if (myRevRes.status === 'fulfilled' && Array.isArray(myRevRes.value)) {
+            myRevRes.value
+              .filter((r) => r.status === 'Approved' || r.status === 'Rejected')
+              .slice(0, 2)
+              .forEach((r) => {
+                const approved = r.status === 'Approved'
+                dynNotifs.push({
+                  id: `notif-my-rev-${r.id}-${r.status}`,
+                  title: approved
+                    ? `Revisão Aprovada (+${r.xpAmount} NexP)`
+                    : 'Revisão de Processo Reprovada',
+                  description:
+                    !approved && r.rejectionReason
+                      ? `"${r.processTitle}" — Motivo: ${r.rejectionReason}`
+                      : `Revisão de "${r.processTitle}" ${approved ? 'aprovada pelo ADM' : 'reprovada'}.`,
+                  time: 'status',
+                  read: false,
+                  path: '/processes',
+                })
+              })
+          }
+
+          const myRedemptions = getNexPRedemptions().filter(
+            (r) =>
+              (r.userId === user?.id || r.userEmail === user?.email) &&
+              (r.status === 'Approved' || r.status === 'Rejected')
+          )
+          myRedemptions.slice(0, 1).forEach((r) => {
+            dynNotifs.push({
+              id: `notif-my-redemp-${r.id}-${r.status}`,
+              title: r.status === 'Approved' ? 'Resgate NexP Aprovado' : 'Resgate NexP Reprovado',
+              description:
+                r.status === 'Rejected' && r.rejectionReason
+                  ? `"${r.productTitle}" — Motivo: ${r.rejectionReason}`
+                  : `Seu resgate de "${r.productTitle}" foi ${r.status === 'Approved' ? 'aprovado' : 'reprovado'}.`,
+              time: 'loja',
+              read: false,
+              path: '/nexp',
+            })
+          })
+        }
+
+        if (procRes.status === 'fulfilled' && procRes.value && procRes.value.length > 0) {
+          const latestProc = procRes.value[0]
+          dynNotifs.push({
+            id: `notif-proc-${latestProc.id}`,
+            title: 'Processo Homologado',
+            description: `${latestProc.title} (${latestProc.category}) está ativo na Central de Processos.`,
+            time: 'recente',
+            read: true,
             path: '/processes',
           })
-        )
-      }
-      if (quizRes.status === 'fulfilled' && quizRes.value) {
-        quizRes.value.forEach((q) =>
-          dynamic.push({
-            id: `quiz-${q.id}`,
-            title: q.title,
-            subtitle: `${q.questionsCount} questões • +${q.xpAmount} XP`,
-            type: 'Atividade',
-            path: '/training',
-          })
-        )
-      }
-      if (forumRes.status === 'fulfilled' && forumRes.value) {
-        forumRes.value.forEach((q) =>
-          dynamic.push({
-            id: `forum-${q.id}`,
-            title: q.title,
-            subtitle: `Fórum • ${q.tag}`,
-            type: 'Fórum',
-            path: '/forum',
-          })
-        )
-      }
-      if (errRes.status === 'fulfilled' && errRes.value) {
-        errRes.value.forEach((e) =>
-          dynamic.push({
-            id: `err-${e.id}`,
-            title: e.title,
-            subtitle: `Erro Conhecido • ${e.category}`,
-            type: 'Erro Conhecido',
+        }
+        if (kbRes.status === 'fulfilled' && kbRes.value && kbRes.value.length > 0) {
+          const latestKb = kbRes.value[0]
+          dynNotifs.push({
+            id: `notif-kb-${latestKb.id}`,
+            title: 'Novo Conteúdo na Base de Conhecimento',
+            description: `${latestKb.title} (${latestKb.categoryName || 'Geral'})`,
+            time: 'recente',
+            read: true,
             path: '/knowledge',
           })
-        )
+        }
+        if (errRes.status === 'fulfilled' && errRes.value && errRes.value.length > 0) {
+          const latestErr = errRes.value[0]
+          dynNotifs.push({
+            id: `notif-err-${latestErr.id}`,
+            title: 'Erro Conhecido Registrado',
+            description: `${latestErr.title} (${latestErr.category})`,
+            time: 'alerta',
+            read: true,
+            path: '/knowledge',
+          })
+        }
+        if (forumRes.status === 'fulfilled' && forumRes.value && forumRes.value.length > 0) {
+          const latestForum = forumRes.value[0]
+          dynNotifs.push({
+            id: `notif-forum-${latestForum.id}`,
+            title: latestForum.hasBestAnswer ? 'Solução Validada no Fórum' : 'Nova Discussão no Fórum',
+            description: `${latestForum.title} (${latestForum.tag})`,
+            time: latestForum.time || 'recente',
+            read: true,
+            path: '/forum',
+          })
+        }
+        if (quizRes.status === 'fulfilled' && quizRes.value && quizRes.value.length > 0) {
+          const latestQuiz = quizRes.value[0]
+          dynNotifs.push({
+            id: `notif-quiz-${latestQuiz.id}`,
+            title: 'Atividade Disponível',
+            description: `${latestQuiz.title} — ${latestQuiz.questionsCount} questões disponíveis.`,
+            time: 'disponível',
+            read: true,
+            path: '/training',
+          })
+        }
+        if (dynNotifs.length > 0) {
+          setNotifications(dynNotifs)
+        }
       }
-      setSearchItems(dynamic)
-
-      const dynNotifs: NotificationItem[] = []
-      if (user?.mustChangePassword) {
-        dynNotifs.push({
-          id: 'notif-pwd-reset',
-          title: 'Pendência: Redefinir Senha Temporária',
-          description: 'Você está usando a senha gerada pelo Admin. Clique aqui para definir sua própria senha pessoal.',
-          time: 'urgente',
-          read: false,
-          path: '/profile?tab=settings',
-        })
-      }
-      if (procRes.status === 'fulfilled' && procRes.value && procRes.value.length > 0) {
-        const latestProc = procRes.value[0]
-        dynNotifs.push({
-          id: `notif-proc-${latestProc.id}`,
-          title: 'Processo Homologado',
-          description: `${latestProc.title} (${latestProc.category}) está ativo na Central de Processos.`,
-          time: 'recente',
-          read: false,
-          path: '/processes',
-        })
-      }
-      if (forumRes.status === 'fulfilled' && forumRes.value && forumRes.value.length > 0) {
-        const latestForum = forumRes.value[0]
-        dynNotifs.push({
-          id: `notif-forum-${latestForum.id}`,
-          title: latestForum.hasBestAnswer ? 'Solução Validada no Fórum' : 'Nova Discussão no Fórum',
-          description: `${latestForum.title} (${latestForum.tag})`,
-          time: latestForum.time || 'recente',
-          read: false,
-          path: '/forum',
-        })
-      }
-      if (quizRes.status === 'fulfilled' && quizRes.value && quizRes.value.length > 0) {
-        const latestQuiz = quizRes.value[0]
-        dynNotifs.push({
-          id: `notif-quiz-${latestQuiz.id}`,
-          title: 'Atividade Disponível',
-          description: `${latestQuiz.title} — ${latestQuiz.questionsCount} questões disponíveis.`,
-          time: 'disponível',
-          read: true,
-          path: '/training',
-        })
-      }
-      if (dynNotifs.length > 0) {
-        setNotifications(dynNotifs)
-      }
-    })
-  }, [token, user?.mustChangePassword])
+    )
+  }, [token, isAdmin, user?.id, user?.email, user?.mustChangePassword])
 
   useEffect(() => {
     const handleBadgeNotif = (e: Event) => {

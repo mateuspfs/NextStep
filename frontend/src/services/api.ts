@@ -378,9 +378,10 @@ export const quizzesApi = {
       method: 'POST',
       token,
     }),
-  rejectAttemptXp: (logId: string, token?: string) =>
+  rejectAttemptXp: (logId: string, reason?: string, token?: string) =>
     apiRequest<{ message: string }>(`/quizzes/attempts/${logId}/reject-xp`, {
       method: 'POST',
+      body: { reason: reason || '' },
       token,
     }),
   assignUsers: (quizId: string, userIds: string[], token?: string) =>
@@ -446,8 +447,39 @@ export interface ProcessDto {
   authorPhoto?: string
   status: string
   rawStatus?: string
+  rejectionReason?: string
   steps?: string[]
   createdAt?: string
+}
+
+export interface ProcessReviewDto {
+  id: string
+  processId: string
+  processTitle: string
+  category?: string
+  status: 'Pending' | 'Approved' | 'Rejected'
+  xpAmount: number
+  rejectionReason?: string
+  createdAt: string
+}
+
+export interface PendingProcessReviewDto {
+  id: string
+  userId: string
+  userName: string
+  userEmail: string
+  userPhoto?: string
+  userPoints: number
+  processId: string
+  processTitle: string
+  category?: string
+  xpAmount: number
+  createdAt: string
+}
+
+export interface DashboardConfigDto {
+  featuredProcessId?: string | null
+  mainProcessIds?: string[]
 }
 
 export interface CreateProcessData {
@@ -462,14 +494,40 @@ export interface CreateProcessData {
 export const processesApi = {
   getAll: (token?: string) => apiRequest<ProcessDto[]>('/processes', { token }),
   getPending: (token?: string) => apiRequest<ProcessDto[]>('/processes/pending', { token }),
+  getMySubmissions: (token?: string) => apiRequest<ProcessDto[]>('/processes/my-submissions', { token }),
+  getDashboardConfig: (token?: string) => apiRequest<DashboardConfigDto>('/processes/dashboard-config', { token }),
+  saveDashboardConfig: (data: DashboardConfigDto, token?: string) =>
+    apiRequest<DashboardConfigDto>('/processes/dashboard-config', { method: 'PUT', body: data, token }),
+  completeReview: (id: string, token?: string) =>
+    apiRequest<{ id: string; status: string; xpAmount: number; message: string }>(`/processes/${id}/complete-review`, {
+      method: 'POST',
+      token,
+    }),
+  getMyReviews: (token?: string) => apiRequest<ProcessReviewDto[]>('/processes/my-reviews', { token }),
+  getPendingReviews: (token?: string) => apiRequest<PendingProcessReviewDto[]>('/processes/pending-reviews', { token }),
+  approveReview: (logId: string, token?: string) =>
+    apiRequest<{ message: string; xpCredited: number }>(`/processes/reviews/${logId}/approve`, {
+      method: 'POST',
+      token,
+    }),
+  rejectReview: (logId: string, reason?: string, token?: string) =>
+    apiRequest<{ message: string }>(`/processes/reviews/${logId}/reject`, {
+      method: 'POST',
+      body: { reason: reason || '' },
+      token,
+    }),
   create: (data: CreateProcessData, token?: string) =>
     apiRequest<ProcessDto>('/processes', { method: 'POST', body: data, token }),
   update: (id: string, data: CreateProcessData, token?: string) =>
     apiRequest<ProcessDto>(`/processes/${id}`, { method: 'PUT', body: data, token }),
   approve: (id: string, token?: string) =>
     apiRequest<ProcessDto>(`/processes/${id}/approve`, { method: 'POST', token }),
-  reject: (id: string, token?: string) =>
-    apiRequest<ProcessDto>(`/processes/${id}/reject`, { method: 'POST', token }),
+  reject: (id: string, reason?: string, token?: string) =>
+    apiRequest<ProcessDto>(`/processes/${id}/reject`, {
+      method: 'POST',
+      body: { reason: reason || '' },
+      token,
+    }),
   delete: (id: string, token?: string) =>
     apiRequest(`/processes/${id}`, { method: 'DELETE', token }),
 }
@@ -496,6 +554,12 @@ export const badgesApi = {
     apiRequest<{ count: number; badges: UserBadge[] }>(`/badges/notifications/${userId}`, { token }),
   runWorkerNow: (token?: string) =>
     apiRequest<{ awardedCount: number; message: string }>('/badges/run-worker', { method: 'POST', token }),
+  generateSql: (data: { name: string; description: string; requiredPoints: number }, token?: string) =>
+    apiRequest<{ sql: string; usedGemini: boolean }>('/badges/generate-sql', {
+      method: 'POST',
+      body: data,
+      token,
+    }),
   create: (data: UpsertBadgeData, token?: string) =>
     apiRequest<Badge>('/badges', { method: 'POST', body: data, token }),
   update: (id: string, data: UpsertBadgeData, token?: string) =>
@@ -552,8 +616,12 @@ export const caseStudiesApi = {
   getMySubmissions: (token?: string) => apiRequest<Content[]>('/casestudies/my-submissions', { token }),
   approve: (id: string, token?: string) =>
     apiRequest(`/casestudies/${id}/approve`, { method: 'POST', token }),
-  reject: (id: string, token?: string) =>
-    apiRequest(`/casestudies/${id}/reject`, { method: 'POST', token }),
+  reject: (id: string, reason?: string, token?: string) =>
+    apiRequest(`/casestudies/${id}/reject`, {
+      method: 'POST',
+      body: { reason: reason || '' },
+      token,
+    }),
   delete: (id: string, token?: string) =>
     apiRequest(`/casestudies/${id}/`, { method: 'DELETE', token }),
 }
@@ -675,6 +743,7 @@ export interface Content {
   authorName: string
   imageUrl?: string
   status: number
+  rejectionReason?: string
   createdAt: string
   updatedAt: string
 }

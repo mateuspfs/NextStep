@@ -78,12 +78,13 @@ public class ContentService : IContentService
         return true;
     }
 
-    public async Task<bool> RejectCaseStudyAsync(Guid id)
+    public async Task<bool> RejectCaseStudyAsync(Guid id, string? reason = null)
     {
         var content = await _contentRepository.GetByIdAsync(id);
         if (content == null) return false;
 
         content.Status = ContentStatus.Rejected;
+        content.RejectionReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
         content.UpdatedAt = DateTime.UtcNow;
         await _contentRepository.UpdateAsync(content);
         return true;
@@ -110,6 +111,7 @@ public class ContentService : IContentService
             AuthorName = content.Author?.FullName ?? string.Empty,
             ImageUrl = content.ImageUrl,
             Status = content.Status,
+            RejectionReason = content.RejectionReason,
             CreatedAt = content.CreatedAt,
             UpdatedAt = content.UpdatedAt
         };

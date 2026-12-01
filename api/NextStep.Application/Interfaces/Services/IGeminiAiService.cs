@@ -40,4 +40,9 @@ public interface IGeminiAiService
         string activityTitle,
         string score,
         List<InsightQuestionAnswerDto> qaList);
+
+    Task<string?> GenerateBadgeSqlAsync(
+        string badgeName,
+        string ruleDescription,
+        int requiredPoints);
 }

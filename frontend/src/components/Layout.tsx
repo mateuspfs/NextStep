@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Outlet, useNavigate } from 'react-router-dom'
 import { AlertTriangle } from 'lucide-react'
 import Sidebar from './Sidebar'
 import Header from './Header'
 import { useAuth } from '../contexts/AuthContext'
 import { usersApi } from '../services/api'
+import { showToast } from '../utils/toast'
 import Button from './ui/Button'
 
 export default function Layout() {
@@ -19,6 +20,16 @@ export default function Layout() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [pwdError, setPwdError] = useState('')
   const [isSavingPwd, setIsSavingPwd] = useState(false)
+
+  useEffect(() => {
+    if (!isAdmin && user?.mustChangePassword) {
+      const shownKey = `nextstep_pwd_modal_shown_${user.id}`
+      if (!sessionStorage.getItem(shownKey)) {
+        sessionStorage.setItem(shownKey, '1')
+        setShowChangePwdModal(true)
+      }
+    }
+  }, [isAdmin, user?.id, user?.mustChangePassword])
 
   const handleSaveNewPassword = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -58,6 +69,10 @@ export default function Layout() {
       setShowChangePwdModal(false)
       setNewPassword('')
       setConfirmPassword('')
+      showToast('Senha pessoal atualizada com sucesso!', {
+        type: 'success',
+        subtitle: 'Sua conta está protegida com a nova senha.',
+      })
     } catch (err) {
       setPwdError(
         err instanceof Error

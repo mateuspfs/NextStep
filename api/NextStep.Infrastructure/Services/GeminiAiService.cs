@@ -138,7 +138,7 @@ public class GeminiAiService : IGeminiAiService
             }
         };
 
-        var outputText = await CallInteractionsApiAsync(payload);
+        var outputText = await CallGeminiAsync(payload, systemInstruction, userPrompt, expectJson: true);
         if (string.IsNullOrWhiteSpace(outputText))
             return null;
 
@@ -195,19 +195,162 @@ public class GeminiAiService : IGeminiAiService
             }
         }
 
+        var insightSystemInstruction =
+            "Você é um tutor corporativo e especialista em análise pedagógica da plataforma NextStep. " +
+            "Escreva um diagnóstico objetivo em Português do Brasil (3 a 5 frases, sem markdown pesado) destacando os pontos fortes do colaborador, " +
+            "as lacunas técnicas encontradas nas questões incorretas e uma recomendação prática de reforço.";
+        var insightInput = sb.ToString();
+
         var payload = new
         {
             model = _model,
-            system_instruction =
-                "Você é um tutor corporativo e especialista em análise pedagógica da plataforma NextStep. " +
-                "Escreva um diagnóstico objetivo em Português do Brasil (3 a 5 frases, sem markdown pesado) destacando os pontos fortes do colaborador, " +
-                "as lacunas técnicas encontradas nas questões incorretas e uma recomendação prática de reforço.",
-            input = sb.ToString(),
+            system_instruction = insightSystemInstruction,
+            input = insightInput,
             store = false
         };
 
-        var outputText = await CallInteractionsApiAsync(payload);
+        var outputText = await CallGeminiAsync(payload, insightSystemInstruction, insightInput, expectJson: false);
         return string.IsNullOrWhiteSpace(outputText) ? null : outputText.Trim();
+    }
+
+    public async Task<string?> GenerateBadgeSqlAsync(
+        string badgeName,
+        string ruleDescription,
+        int requiredPoints)
+    {
+        if (!IsConfigured)
+            return null;
+
+        var systemInstruction =
+            "Você é um especialista em PostgreSQL da plataforma NextStep. " +
+            "Gere APENAS uma consulta SQL SELECT válida para PostgreSQL (com aspas duplas em tabelas e colunas PascalCase) que retorna u.\"Id\" dos usuários elegíveis para o emblema. " +
+            "Tabelas e colunas disponíveis:\n" +
+            "- \"Users\" (u): \"Id\" (uuid), \"Role\" (int: 0=User, 1=Admin), \"NexPoints\" (int)\n" +
+            "- \"UserStats\" (s): \"UserId\" (uuid), \"TotalXp\" (int), \"ActivitiesCompleted\" (int), \"CurrentStreak\" (int), \"LongestStreak\" (int)\n" +
+            "- \"UserBadges\" (ub): \"UserId\" (uuid), \"BadgeId\" (uuid)\n" +
+            "- \"Processes\" (p): \"Id\" (uuid), \"AuthorId\" (uuid), \"Status\" (int: 0=Pending, 1=Approved, 2=Rejected)\n" +
+            "- \"Contents\" (c): \"Id\" (uuid), \"AuthorId\" (uuid), \"Status\" (int: 0=Pending, 1=Approved, 2=Rejected)\n" +
+            "- \"LearningLogs\" (l): \"UserId\" (uuid), \"Action\" (text), \"CreatedAt\" (timestamp)\n" +
+            "REGRAS OBRIGATÓRIAS:\n" +
+            "1. Retorne SOMENTE o SELECT puro, sem ponto e vírgula, sem comentários, sem markdown.\n" +
+            "2. Filtre sempre u.\"Role\" = 0.\n" +
+            "3. Inclua sempre AND NOT EXISTS (SELECT 1 FROM \"UserBadges\" ub WHERE ub.\"UserId\" = u.\"Id\" AND ub.\"BadgeId\" = @BadgeId).\n" +
+            "4. Você pode usar os parâmetros @BadgeId e @RequiredPoints quando fizer sentido.";
+
+        var userPrompt =
+            $"Nome do Emblema: {badgeName}\n" +
+            $"Regra desejada: {ruleDescription}\n" +
+            $"Pontuação/Meta sugerida (@RequiredPoints): {requiredPoints}\n" +
+            "Retorne apenas a consulta SQL SELECT.";
+
+        var payload = new
+        {
+            model = _model,
+            system_instruction = systemInstruction,
+            input = userPrompt,
+            store = false
+        };
+
+        var outputText = await CallGeminiAsync(payload, systemInstruction, userPrompt, expectJson: false);
+        if (string.IsNullOrWhiteSpace(outputText))
+            return null;
+
+        return StripMarkdownCodeFences(outputText).Trim().TrimEnd(';');
+    }
+
+    private async Task<string?> CallGeminiAsync(
+        object interactionsPayload,
+        string systemInstruction,
+        string userPrompt,
+        bool expectJson)
+    {
+        var interactionsResult = await CallInteractionsApiAsync(interactionsPayload);
+        if (!string.IsNullOrWhiteSpace(interactionsResult))
+            return interactionsResult;
+
+        return await CallGenerateContentFallbackAsync(systemInstruction, userPrompt, expectJson);
+    }
+
+    private async Task<string?> CallGenerateContentFallbackAsync(
+        string systemInstruction,
+        string userPrompt,
+        bool expectJson)
+    {
+        var fallbackModels = new[] { "gemini-2.5-flash", "gemini-2.0-flash" };
+        foreach (var fallbackModel in fallbackModels)
+        {
+            try
+            {
+                var endpoint = $"https://generativelanguage.googleapis.com/v1beta/models/{fallbackModel}:generateContent?key={Uri.EscapeDataString(_apiKey)}";
+                var bodyObj = new
+                {
+                    system_instruction = new
+                    {
+                        parts = new[] { new { text = systemInstruction } }
+                    },
+                    contents = new[]
+                    {
+                        new
+                        {
+                            role = "user",
+                            parts = new[] { new { text = userPrompt } }
+                        }
+                    },
+                    generationConfig = expectJson
+                        ? (object)new { responseMimeType = "application/json", temperature = 0.4 }
+                        : new { temperature = 0.4 }
+                };
+
+                using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
+                request.Content = new StringContent(
+                    JsonSerializer.Serialize(bodyObj, JsonOptions),
+                    Encoding.UTF8,
+                    "application/json");
+
+                using var response = await _httpClient.SendAsync(request);
+                var body = await response.Content.ReadAsStringAsync();
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning(
+                        "Gemini fallback ({Model}) retornou status {StatusCode}: {Body}",
+                        fallbackModel,
+                        (int)response.StatusCode,
+                        body.Length > 400 ? body[..400] : body);
+                    continue;
+                }
+
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.TryGetProperty("candidates", out var candidates) &&
+                    candidates.ValueKind == JsonValueKind.Array &&
+                    candidates.GetArrayLength() > 0)
+                {
+                    var first = candidates[0];
+                    if (first.TryGetProperty("content", out var content) &&
+                        content.TryGetProperty("parts", out var parts) &&
+                        parts.ValueKind == JsonValueKind.Array)
+                    {
+                        var sb = new StringBuilder();
+                        foreach (var part in parts.EnumerateArray())
+                        {
+                            if (part.TryGetProperty("text", out var textEl))
+                            {
+                                sb.Append(textEl.GetString());
+                            }
+                        }
+                        var result = sb.ToString().Trim();
+                        if (!string.IsNullOrWhiteSpace(result))
+                            return result;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Erro ao chamar fallback Gemini generateContent ({Model}).", fallbackModel);
+            }
+        }
+
+        return null;
     }
 
     private async Task<string?> CallInteractionsApiAsync(object payload)

@@ -111,6 +111,9 @@ WHERE u."Role" = 0
   const [badgeIconUrl, setBadgeIconUrl] = useState('')
   const [badgeCriteriaSql, setBadgeCriteriaSql] = useState(DEFAULT_BADGE_SQL)
   const [isRunningWorker, setIsRunningWorker] = useState(false)
+  const [isGeneratingBadgeSql, setIsGeneratingBadgeSql] = useState(false)
+  const [rejectingRedemption, setRejectingRedemption] = useState<NexPRedemption | null>(null)
+  const [redemptionRejectReason, setRedemptionRejectReason] = useState('')
 
   const loadLeaderboardAndBadges = async () => {
     try {
@@ -225,15 +228,29 @@ WHERE u."Role" = 0
   }
 
   const handleAdminRejectRedemption = (redemp: NexPRedemption) => {
+    setRejectingRedemption(redemp)
+    setRedemptionRejectReason('')
+  }
+
+  const handleConfirmRejectRedemption = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!rejectingRedemption) return
+    const reason = redemptionRejectReason.trim()
+    if (!reason) {
+      showToast('Informe o motivo da reprovação.', { type: 'error' })
+      return
+    }
     const updated = redemptions.map((r) =>
-      r.id === redemp.id ? { ...r, status: 'Rejected' as const } : r
+      r.id === rejectingRedemption.id ? { ...r, status: 'Rejected' as const, rejectionReason: reason } : r
     )
     saveNexPRedemptions(updated)
     setRedemptions(updated)
     showToast('Pedido de benefício reprovado', {
       type: 'info',
-      subtitle: `A solicitação de ${redemp.userName} foi marcada como reprovada.`,
+      subtitle: `Motivo registrado para ${rejectingRedemption.userName}.`,
     })
+    setRejectingRedemption(null)
+    setRedemptionRejectReason('')
   }
 
   // Product Admin CRUD
@@ -617,6 +634,11 @@ WHERE u."Role" = 0
                       <p className="text-[11px] text-slate-400">
                         Solicitado em {new Date(r.createdAt).toLocaleDateString('pt-BR')}
                       </p>
+                      {r.status === 'Rejected' && r.rejectionReason && (
+                        <p className="text-xs text-red-600 mt-1">
+                          <strong>Motivo da reprovação:</strong> {r.rejectionReason}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -1061,6 +1083,11 @@ WHERE u."Role" = 0
                           Solicitado em {new Date(r.createdAt).toLocaleDateString('pt-BR')} • Custo:{' '}
                           <strong>{r.cost} NexP</strong>
                         </p>
+                        {r.status === 'Rejected' && r.rejectionReason && (
+                          <p className="text-xs text-red-600 mt-1">
+                            <strong>Motivo da reprovação:</strong> {r.rejectionReason}
+                          </p>
+                        )}
                       </div>
                     </div>
                     <Badge
@@ -1304,12 +1331,44 @@ WHERE u."Role" = 0
                       </button>
                       <button
                         type="button"
+                        disabled={isGeneratingBadgeSql}
+                        onClick={async () => {
+                          if (!badgeName.trim() && !badgeDesc.trim()) {
+                            showToast('Preencha o nome ou a descrição do emblema para a IA gerar a lógica.', { type: 'warning' })
+                            return
+                          }
+                          setIsGeneratingBadgeSql(true)
+                          try {
+                            const res = await badgesApi.generateSql(
+                              {
+                                name: badgeName.trim() || 'Emblema',
+                                description: badgeDesc.trim() || badgeName.trim(),
+                                requiredPoints: Number(badgePoints) || 0,
+                              },
+                              token || undefined
+                            )
+                            setBadgeCriteriaSql(res.sql)
+                            showToast(
+                              res.usedGemini ? 'Lógica SQL gerada com Gemini IA!' : 'Lógica SQL gerada pelo assistente!',
+                              { type: 'success' }
+                            )
+                          } catch {
+                            showToast('Não foi possível gerar a lógica SQL automaticamente.', { type: 'error' })
+                          } finally {
+                            setIsGeneratingBadgeSql(false)
+                          }
+                        }}
+                        className="text-[10px] font-bold px-2.5 py-0.5 rounded bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                      >
+                        {isGeneratingBadgeSql ? 'Gerando com IA...' : 'Gerar Lógica com IA'}
+                      </button>
+                      <button
+                        type="button"
                         onClick={() =>
                           setBadgeCriteriaSql(`SELECT u."Id"
 FROM "Users" u
-INNER JOIN "UserStats" s ON s."UserId" = u."Id"
 WHERE u."Role" = 0
-  AND s."CoursesCompleted" >= 3
+  AND (SELECT COUNT(*) FROM "Processes" p WHERE p."AuthorId" = u."Id" AND p."Status" = 1) >= 3
   AND NOT EXISTS (
       SELECT 1 FROM "UserBadges" ub
       WHERE ub."UserId" = u."Id" AND ub."BadgeId" = @BadgeId
@@ -1317,7 +1376,7 @@ WHERE u."Role" = 0
                         }
                         className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
                       >
-                        Template: Cursos &gt;= 3
+                        Template: Processos &gt;= 3
                       </button>
                       <button
                         type="button"
@@ -1591,6 +1650,46 @@ WHERE u."Role" = 0
                   Cancelar
                 </Button>
                 <Button type="submit">Salvar Categoria</Button>
+              </div>
+            </form>
+          </Card>
+        </div>
+      )}
+      {/* Modal: Motivo da Reprovação de Resgate */}
+      {rejectingRedemption && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <Card className="w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-lg font-bold text-slate-900">Motivo da Reprovação</h3>
+              <button
+                type="button"
+                onClick={() => setRejectingRedemption(null)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600">
+              Informe o motivo da reprovação do resgate de{' '}
+              <strong>{rejectingRedemption.productTitle}</strong> solicitado por{' '}
+              <strong>{rejectingRedemption.userName}</strong>:
+            </p>
+            <form onSubmit={handleConfirmRejectRedemption} className="space-y-4">
+              <textarea
+                rows={3}
+                required
+                value={redemptionRejectReason}
+                onChange={(e) => setRedemptionRejectReason(e.target.value)}
+                placeholder="Descreva o motivo para o colaborador..."
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500"
+              />
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={() => setRejectingRedemption(null)}>
+                  Cancelar
+                </Button>
+                <Button type="submit" className="bg-red-600 hover:bg-red-700 text-white">
+                  Confirmar Reprovação
+                </Button>
               </div>
             </form>
           </Card>

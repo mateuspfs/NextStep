@@ -16,7 +16,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
-import { processesApi, categoriesApi } from '../services/api'
+import { processesApi, categoriesApi, ProcessReviewDto } from '../services/api'
 import { getItemVote, toggleItemVote } from '../utils/nexpStore'
 import { showToast, showConfirm } from '../utils/toast'
 import Card from '../components/ui/Card'
@@ -139,7 +139,8 @@ export default function Processes() {
     }
   })
   const [checkedSteps, setCheckedSteps] = useState<number[]>([])
-  const [processCompletedBanner, setProcessCompletedBanner] = useState(false)
+  const [myReviews, setMyReviews] = useState<ProcessReviewDto[]>([])
+  const [isSubmittingReview, setIsSubmittingReview] = useState(false)
 
   const [showAddModal, setShowAddModal] = useState(false)
   const [showBestPracticesModal, setShowBestPracticesModal] = useState(false)
@@ -170,12 +171,16 @@ export default function Processes() {
     async function loadData() {
       try {
         setIsLoading(true)
-        const [procData, catData] = await Promise.allSettled([
+        const [procData, catData, reviewData] = await Promise.allSettled([
           processesApi.getAll(token || undefined),
           categoriesApi.getAll(token || undefined),
+          token ? processesApi.getMyReviews(token) : Promise.resolve([]),
         ])
         if (mounted && procData.status === 'fulfilled' && procData.value && procData.value.length > 0) {
           setProcessesList(procData.value)
+        }
+        if (mounted && reviewData.status === 'fulfilled' && Array.isArray(reviewData.value)) {
+          setMyReviews(reviewData.value)
         }
         if (mounted && catData.status === 'fulfilled' && catData.value && catData.value.length > 0) {
           const names = Array.from(new Set(['Todos', ...catData.value.map((c) => c.name), 'Financeiro']))
@@ -212,7 +217,6 @@ export default function Processes() {
     setSelectedProcess(process)
     const key = String(process.id)
     setCheckedSteps(savedChecklists[key] || [])
-    setProcessCompletedBanner(false)
   }
 
   const handleToggleStep = (idx: number) => {
@@ -228,13 +232,38 @@ export default function Processes() {
     })
   }
 
+  const selectedProcessReview = selectedProcess
+    ? myReviews.find((r) => String(r.processId) === String(selectedProcess.id))
+    : undefined
+
   const handleCompleteProcessChecklist = async () => {
-    if (!selectedProcess) return
-    setProcessCompletedBanner(true)
-    showToast('Checklist concluído!', {
-      type: 'success',
-      subtitle: 'Execução operacional registrada com sucesso.',
-    })
+    if (!selectedProcess || isSubmittingReview) return
+    if (selectedProcessReview && (selectedProcessReview.status === 'Pending' || selectedProcessReview.status === 'Approved')) {
+      showToast('Você já enviou a revisão deste processo.', { type: 'info' })
+      return
+    }
+    setIsSubmittingReview(true)
+    try {
+      const res = await processesApi.completeReview(String(selectedProcess.id), token || undefined)
+      const newReview: ProcessReviewDto = {
+        id: res.id,
+        processId: String(selectedProcess.id),
+        processTitle: selectedProcess.title,
+        category: selectedProcess.category,
+        status: 'Pending',
+        xpAmount: res.xpAmount || 25,
+        createdAt: new Date().toISOString(),
+      }
+      setMyReviews((prev) => [newReview, ...prev.filter((r) => String(r.processId) !== String(selectedProcess.id))])
+      showToast('Revisão enviada para aprovação!', {
+        type: 'success',
+        subtitle: res.message || 'Os +25 NexP serão creditados após aprovação do ADM.',
+      })
+    } catch {
+      // toast shown by apiRequest
+    } finally {
+      setIsSubmittingReview(false)
+    }
   }
 
   const handleOpenEditProcess = (process: ProcessItem, e?: React.MouseEvent) => {
@@ -417,23 +446,21 @@ export default function Processes() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium text-slate-600">Filtrar:</span>
-          {categories.map((category) => (
-            <button
-              key={category}
-              onClick={() => {
-                setSelectedCategory(category)
-                setCurrentPage(1)
-              }}
-              className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors ${
-                selectedCategory === category
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {category}
-            </button>
-          ))}
+          <span className="text-sm font-medium text-slate-600">Categoria:</span>
+          <select
+            value={selectedCategory}
+            onChange={(e) => {
+              setSelectedCategory(e.target.value)
+              setCurrentPage(1)
+            }}
+            className="px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-700 font-medium shadow-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 min-w-[180px]"
+          >
+            {categories.map((category) => (
+              <option key={category} value={category}>
+                {category === 'Todos' ? 'Todas as Categorias' : category}
+              </option>
+            ))}
+          </select>
           {selectedCategory !== 'Todos' || searchQuery ? (
             <button
               onClick={() => {
@@ -441,7 +468,7 @@ export default function Processes() {
                 setSearchQuery('')
                 setCurrentPage(1)
               }}
-              className="ml-2 text-sm text-blue-600 hover:underline flex items-center gap-1 font-medium"
+              className="ml-1 text-sm text-blue-600 hover:underline flex items-center gap-1 font-medium"
             >
               <X className="w-4 h-4" />
               Limpar Filtros
@@ -679,9 +706,13 @@ export default function Processes() {
               <div className="border-t border-slate-100 pt-3">
                 <div className="flex items-center justify-between mb-2">
                   <h4 className="text-sm font-semibold text-slate-900">
-                    Checklist Interativo de Execução ({checkedSteps.length}/{selectedProcess.steps.length})
+                    Checklist Interativo de Revisão ({checkedSteps.length}/{selectedProcess.steps.length})
                   </h4>
-                  <span className="text-xs font-medium text-blue-600">+25 XP ao concluir</span>
+                  {!isAdmin && (
+                    <span className="text-xs font-medium text-blue-600">
+                      +25 NexP (1x por processo, após aprovação do ADM)
+                    </span>
+                  )}
                 </div>
                 <ol className="space-y-2">
                   {selectedProcess.steps.map((step, idx) => {
@@ -713,12 +744,32 @@ export default function Processes() {
               </div>
             )}
 
-            {processCompletedBanner && (
+            {!isAdmin && selectedProcessReview?.status === 'Approved' && (
               <div className="p-3 bg-green-50 border border-green-200 rounded-lg flex items-center justify-between text-green-800 text-sm">
                 <span className="flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-green-600" /> Procedimento executado e validado com sucesso!
+                  <CheckCircle2 className="w-4 h-4 text-green-600" /> Revisão já concluída e aprovada pelo ADM!
                 </span>
-                <span className="font-bold text-green-700">+25 XP creditados</span>
+                <span className="font-bold text-green-700">+{selectedProcessReview.xpAmount} NexP creditados</span>
+              </div>
+            )}
+
+            {!isAdmin && selectedProcessReview?.status === 'Pending' && (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-center justify-between text-amber-900 text-sm">
+                <span className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-amber-600" /> Revisão enviada — aguardando aprovação do ADM.
+                </span>
+                <span className="font-bold text-amber-800">+{selectedProcessReview.xpAmount} NexP pendentes</span>
+              </div>
+            )}
+
+            {!isAdmin && selectedProcessReview?.status === 'Rejected' && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-800 text-sm space-y-1">
+                <p className="font-semibold">Revisão anterior reprovada pelo ADM.</p>
+                {selectedProcessReview.rejectionReason && (
+                  <p className="text-xs">
+                    <strong>Motivo:</strong> {selectedProcessReview.rejectionReason}
+                  </p>
+                )}
               </div>
             )}
 
@@ -745,11 +796,13 @@ export default function Processes() {
                 </button>
               </div>
               <div className="flex items-center gap-2">
-                {selectedProcess.steps &&
+                {!isAdmin &&
+                  selectedProcess.steps &&
                   checkedSteps.length === selectedProcess.steps.length &&
-                  !processCompletedBanner && (
-                    <Button onClick={handleCompleteProcessChecklist}>
-                      Concluir Execução (+25 XP)
+                  selectedProcessReview?.status !== 'Approved' &&
+                  selectedProcessReview?.status !== 'Pending' && (
+                    <Button onClick={handleCompleteProcessChecklist} disabled={isSubmittingReview}>
+                      {isSubmittingReview ? 'Enviando...' : 'Concluir Revisão (+25 NexP)'}
                     </Button>
                   )}
                 <Button variant="outline" onClick={() => setSelectedProcess(null)}>

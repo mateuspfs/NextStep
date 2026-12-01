@@ -16,6 +16,7 @@ public class Content
     public User Author { get; set; } = null!;
     public string? ImageUrl { get; set; }
     public ContentStatus Status { get; set; }
+    public string? RejectionReason { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 

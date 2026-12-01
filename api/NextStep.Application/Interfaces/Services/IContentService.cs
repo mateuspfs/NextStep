@@ -11,6 +11,6 @@ public interface IContentService
     Task<ContentDto> SubmitCaseStudyAsync(SubmitCaseStudyRequest request, Guid authorId, UserRole authorRole);
     Task<IEnumerable<ContentDto>> GetPendingCaseStudiesAsync();
     Task<bool> ApproveCaseStudyAsync(Guid id);
-    Task<bool> RejectCaseStudyAsync(Guid id);
+    Task<bool> RejectCaseStudyAsync(Guid id, string? reason = null);
     Task<IEnumerable<ContentDto>> GetCaseStudiesByAuthorAsync(Guid authorId);
 }

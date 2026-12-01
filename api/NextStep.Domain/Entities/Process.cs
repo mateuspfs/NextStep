@@ -14,6 +14,7 @@ public class Process
     public Guid AuthorId { get; set; }
     public User Author { get; set; } = null!;
     public ProcessStatus Status { get; set; }
+    public string? RejectionReason { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 

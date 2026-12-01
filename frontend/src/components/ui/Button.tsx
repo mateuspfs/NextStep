@@ -39,6 +39,8 @@ export default function Button({
   }
 
   const isDisabled = Boolean(disabled || loading || isPending)
+  const effectiveCooldownMs =
+    props.type === 'submit' ? Math.max(clickCooldownMs, 800) : clickCooldownMs
 
   const handleClick: ButtonHTMLAttributes<HTMLButtonElement>['onClick'] = (e) => {
     if (isDisabled) {
@@ -47,13 +49,21 @@ export default function Button({
     }
 
     const now = Date.now()
-    if (clickCooldownMs > 0 && now - lastClickRef.current < clickCooldownMs) {
+    if (effectiveCooldownMs > 0 && now - lastClickRef.current < effectiveCooldownMs) {
       e.preventDefault()
       return
     }
     lastClickRef.current = now
 
-    if (!onClick) return
+    if (!onClick) {
+      if (props.type === 'submit' && effectiveCooldownMs > 0) {
+        setIsPending(true)
+        window.setTimeout(() => {
+          setIsPending(false)
+        }, effectiveCooldownMs)
+      }
+      return
+    }
 
     const result = onClick(e) as unknown
     if (result && typeof (result as Promise<unknown>).then === 'function') {
@@ -69,7 +79,7 @@ export default function Button({
       className={`${baseStyles} ${variants[variant]} ${sizes[size]} ${className}`}
       disabled={isDisabled}
       aria-busy={loading || isPending || undefined}
-      onClick={onClick ? handleClick : undefined}
+      onClick={handleClick}
       {...props}
     >
       {children}

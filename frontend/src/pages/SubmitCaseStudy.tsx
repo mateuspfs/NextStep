@@ -6,7 +6,7 @@ import { caseStudiesApi, categoriesApi } from '../services/api'
 import { useApi } from '../hooks/useApi'
 import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
-import CKEditor from '../components/CKEditor'
+import DescriptionField from '../components/ui/DescriptionField'
 import ImageUploadField from '../components/ui/ImageUploadField'
 import { showToast } from '../utils/toast'
 
@@ -196,14 +196,14 @@ export default function SubmitCaseStudy() {
             shape="banner"
           />
 
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Conteúdo e Detalhamento Técnico *</label>
-            <CKEditor
-              value={content}
-              onChange={setContent}
-              placeholder="Descreva o contexto, o problema identificado, a solução desenvolvida e os resultados mensurados..."
-            />
-          </div>
+          <DescriptionField
+            label="Conteúdo e Detalhamento Técnico"
+            value={content}
+            onChange={setContent}
+            required
+            placeholder="Descreva o contexto, o problema identificado, a solução desenvolvida e os resultados mensurados..."
+            helperText="Mesmo editor de texto rico da Central de Processos: suporta formatação, tópicos e imagens redimensionáveis."
+          />
 
           <div className="flex items-center justify-between pt-4 border-t border-slate-200">
             <p className="text-sm text-slate-500">

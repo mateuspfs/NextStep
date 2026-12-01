@@ -146,10 +146,15 @@ public class CaseStudiesController : ControllerBase
 
     [HttpPost("{id:guid}/reject")]
     [Authorize(Roles = "Admin")]
-    public async Task<IActionResult> Reject(Guid id)
+    public async Task<IActionResult> Reject(Guid id, [FromBody] RejectCaseStudyRequest? request = null)
     {
-        var result = await _contentService.RejectCaseStudyAsync(id);
+        var result = await _contentService.RejectCaseStudyAsync(id, request?.Reason);
         if (!result) return NotFound();
-        return Ok(new { message = "Estudo de caso rejeitado" });
+        return Ok(new { message = "Conteúdo reprovado", reason = request?.Reason });
     }
+}
+
+public class RejectCaseStudyRequest
+{
+    public string? Reason { get; set; }
 }

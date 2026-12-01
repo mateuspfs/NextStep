@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -17,11 +18,114 @@ public class BadgesController : ControllerBase
 {
     private readonly IBadgeService _badgeService;
     private readonly IBadgeRepository _badgeRepository;
+    private readonly IGeminiAiService _geminiAiService;
 
-    public BadgesController(IBadgeService badgeService, IBadgeRepository badgeRepository)
+    public BadgesController(
+        IBadgeService badgeService,
+        IBadgeRepository badgeRepository,
+        IGeminiAiService geminiAiService)
     {
         _badgeService = badgeService;
         _badgeRepository = badgeRepository;
+        _geminiAiService = geminiAiService;
+    }
+
+    [HttpPost("generate-sql")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> GenerateBadgeSql([FromBody] GenerateBadgeSqlRequest request)
+    {
+        var name = string.IsNullOrWhiteSpace(request.Name) ? "Emblema Personalizado" : request.Name.Trim();
+        var desc = string.IsNullOrWhiteSpace(request.Description) ? "Atingir pontuação mínima" : request.Description.Trim();
+        var requiredPoints = Math.Max(0, request.RequiredPoints);
+
+        var aiSql = await _geminiAiService.GenerateBadgeSqlAsync(name, desc, requiredPoints);
+        var usedGemini = false;
+        string finalSql;
+
+        if (!string.IsNullOrWhiteSpace(aiSql) && IsSafeSelectSql(aiSql))
+        {
+            finalSql = aiSql;
+            usedGemini = true;
+        }
+        else
+        {
+            finalSql = BuildFallbackBadgeSql(desc, requiredPoints);
+        }
+
+        return Ok(new { sql = finalSql, usedGemini });
+    }
+
+    private static bool IsSafeSelectSql(string sql)
+    {
+        var trimmed = sql.Trim();
+        if (!trimmed.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var forbidden = new[] { "DROP ", "DELETE ", "UPDATE ", "INSERT ", "ALTER ", "TRUNCATE ", "CREATE ", ";" };
+        return !forbidden.Any(f => trimmed.Contains(f, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string BuildFallbackBadgeSql(string description, int requiredPoints)
+    {
+        var lower = description.ToLowerInvariant();
+        if (lower.Contains("quiz") || lower.Contains("atividade"))
+        {
+            return @"SELECT u.""Id""
+FROM ""Users"" u
+INNER JOIN ""UserStats"" s ON s.""UserId"" = u.""Id""
+WHERE u.""Role"" = 0
+  AND s.""ActivitiesCompleted"" >= 5
+  AND NOT EXISTS (
+      SELECT 1 FROM ""UserBadges"" ub
+      WHERE ub.""UserId"" = u.""Id"" AND ub.""BadgeId"" = @BadgeId
+  )";
+        }
+
+        if (lower.Contains("processo"))
+        {
+            return @"SELECT u.""Id""
+FROM ""Users"" u
+WHERE u.""Role"" = 0
+  AND (SELECT COUNT(*) FROM ""Processes"" p WHERE p.""AuthorId"" = u.""Id"" AND p.""Status"" = 1) >= 3
+  AND NOT EXISTS (
+      SELECT 1 FROM ""UserBadges"" ub
+      WHERE ub.""UserId"" = u.""Id"" AND ub.""BadgeId"" = @BadgeId
+  )";
+        }
+
+        if (lower.Contains("ofensiva") || lower.Contains("streak") || lower.Contains("dias"))
+        {
+            return @"SELECT u.""Id""
+FROM ""Users"" u
+INNER JOIN ""UserStats"" s ON s.""UserId"" = u.""Id""
+WHERE u.""Role"" = 0
+  AND (s.""CurrentStreak"" >= 7 OR s.""LongestStreak"" >= 7)
+  AND NOT EXISTS (
+      SELECT 1 FROM ""UserBadges"" ub
+      WHERE ub.""UserId"" = u.""Id"" AND ub.""BadgeId"" = @BadgeId
+  )";
+        }
+
+        if (lower.Contains("artigo") || lower.Contains("estudo") || lower.Contains("conteúdo") || lower.Contains("conteudo"))
+        {
+            return @"SELECT u.""Id""
+FROM ""Users"" u
+WHERE u.""Role"" = 0
+  AND (SELECT COUNT(*) FROM ""Contents"" c WHERE c.""AuthorId"" = u.""Id"" AND c.""Status"" = 1) >= 3
+  AND NOT EXISTS (
+      SELECT 1 FROM ""UserBadges"" ub
+      WHERE ub.""UserId"" = u.""Id"" AND ub.""BadgeId"" = @BadgeId
+  )";
+        }
+
+        return @"SELECT u.""Id""
+FROM ""Users"" u
+LEFT JOIN ""UserStats"" s ON s.""UserId"" = u.""Id""
+WHERE u.""Role"" = 0
+  AND (u.""NexPoints"" >= @RequiredPoints OR COALESCE(s.""TotalXp"", 0) >= @RequiredPoints)
+  AND NOT EXISTS (
+      SELECT 1 FROM ""UserBadges"" ub
+      WHERE ub.""UserId"" = u.""Id"" AND ub.""BadgeId"" = @BadgeId
+  )";
     }
 
     [HttpGet]
@@ -178,4 +282,11 @@ public class UpsertBadgeRequest
     public int Rarity { get; set; }
     public int RequiredPoints { get; set; }
     public string? Criteria { get; set; }
+}
+
+public class GenerateBadgeSqlRequest
+{
+    public string Name { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public int RequiredPoints { get; set; }
 }

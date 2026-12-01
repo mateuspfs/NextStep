@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -91,7 +92,7 @@ public class ProcessesController : ControllerBase
 
     [HttpPost("{id:guid}/reject")]
     [Authorize(Roles = "Admin")]
-    public async Task<IActionResult> Reject(Guid id)
+    public async Task<IActionResult> Reject(Guid id, [FromBody] ProcessRejectRequest? request = null)
     {
         var process = await _context.Processes
             .Include(p => p.Category)
@@ -100,9 +101,292 @@ public class ProcessesController : ControllerBase
         if (process == null) return NotFound();
 
         process.Status = ProcessStatus.Rejected;
+        process.RejectionReason = string.IsNullOrWhiteSpace(request?.Reason) ? null : request.Reason.Trim();
         process.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
         return Ok(MapProcess(process));
+    }
+
+    [HttpGet("my-submissions")]
+    [Authorize]
+    public async Task<IActionResult> GetMySubmissions()
+    {
+        var userIdStr = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (!Guid.TryParse(userIdStr, out var userId)) return Unauthorized();
+
+        var list = await _context.Processes
+            .Include(p => p.Category)
+            .Include(p => p.Author)
+            .Where(p => p.AuthorId == userId)
+            .OrderByDescending(p => p.UpdatedAt)
+            .ToListAsync();
+
+        return Ok(list.Select(MapProcess).ToList());
+    }
+
+    // Dashboard Config (Processo em destaque + 5 Principais Processos sincronizados do Admin para todos)
+    [HttpGet("dashboard-config")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetDashboardConfig()
+    {
+        string? featuredProcessId = null;
+        var mainProcessIds = new List<string>();
+
+        try
+        {
+            var conn = _context.Database.GetDbConnection();
+            if (conn.State != System.Data.ConnectionState.Open)
+                await conn.OpenAsync();
+
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = @"SELECT ""FeaturedProcessId"", ""MainProcessIdsJson"" FROM ""DashboardConfigs"" WHERE ""Id"" = 1 LIMIT 1";
+            using var reader = await cmd.ExecuteReaderAsync();
+            if (await reader.ReadAsync())
+            {
+                featuredProcessId = reader.IsDBNull(0) ? null : reader.GetString(0);
+                var json = reader.IsDBNull(1) ? null : reader.GetString(1);
+                if (!string.IsNullOrWhiteSpace(json))
+                {
+                    mainProcessIds = JsonSerializer.Deserialize<List<string>>(json) ?? new List<string>();
+                }
+            }
+        }
+        catch
+        {
+            // Fallback vazio caso tabela ainda não tenha registro
+        }
+
+        return Ok(new { featuredProcessId, mainProcessIds });
+    }
+
+    [HttpPut("dashboard-config")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> SaveDashboardConfig([FromBody] SaveDashboardConfigRequest request)
+    {
+        var featured = string.IsNullOrWhiteSpace(request.FeaturedProcessId) ? null : request.FeaturedProcessId.Trim();
+        var mainIds = (request.MainProcessIds ?? new List<string>()).Where(s => !string.IsNullOrWhiteSpace(s)).Take(5).ToList();
+        var mainJson = JsonSerializer.Serialize(mainIds);
+
+        await _context.Database.ExecuteSqlRawAsync(@"
+            INSERT INTO ""DashboardConfigs"" (""Id"", ""FeaturedProcessId"", ""MainProcessIdsJson"", ""UpdatedAt"")
+            VALUES (1, {0}, {1}, CURRENT_TIMESTAMP)
+            ON CONFLICT (""Id"") DO UPDATE SET
+                ""FeaturedProcessId"" = EXCLUDED.""FeaturedProcessId"",
+                ""MainProcessIdsJson"" = EXCLUDED.""MainProcessIdsJson"",
+                ""UpdatedAt"" = CURRENT_TIMESTAMP;
+        ", featured ?? (object)DBNull.Value, mainJson);
+
+        return Ok(new { featuredProcessId = featured, mainProcessIds = mainIds });
+    }
+
+    // Revisão de Processo (1x por usuário por processo, NexPoints somente após aprovação do Admin)
+    [HttpPost("{id:guid}/complete-review")]
+    [Authorize]
+    public async Task<IActionResult> CompleteProcessReview(Guid id)
+    {
+        var userIdStr = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (!Guid.TryParse(userIdStr, out var userId)) return Unauthorized();
+
+        var process = await _context.Processes.FirstOrDefaultAsync(p => p.Id == id);
+        if (process == null) return NotFound(new { message = "Processo não encontrado." });
+
+        var existingLogs = await _context.LearningLogs
+            .Where(l => l.UserId == userId &&
+                        (l.Action == "PROCESS_REVIEW_PENDING" || l.Action == "PROCESS_REVIEW_APPROVED"))
+            .ToListAsync();
+
+        var processIdStr = id.ToString();
+        var alreadyDone = existingLogs.Any(l => !string.IsNullOrWhiteSpace(l.Details) && l.Details.Contains(processIdStr, StringComparison.OrdinalIgnoreCase));
+        if (alreadyDone)
+        {
+            return BadRequest(new { message = "Você já concluiu ou enviou a revisão deste processo. Cada processo pontua apenas uma vez." });
+        }
+
+        var payload = JsonSerializer.Serialize(new
+        {
+            processId = processIdStr,
+            processTitle = process.Title,
+            xpEarned = 25
+        });
+
+        await _context.LearningLogs.AddAsync(new LearningLog
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Action = "PROCESS_REVIEW_PENDING",
+            Details = payload,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _context.SaveChangesAsync();
+
+        return Ok(new
+        {
+            message = "Revisão concluída! +25 NexPoints enviados para aprovação do Administrador.",
+            processId = processIdStr,
+            xpPending = 25
+        });
+    }
+
+    [HttpGet("my-reviews")]
+    [Authorize]
+    public async Task<IActionResult> GetMyReviews()
+    {
+        var userIdStr = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (!Guid.TryParse(userIdStr, out var userId)) return Unauthorized();
+
+        var logs = await _context.LearningLogs
+            .Where(l => l.UserId == userId &&
+                        (l.Action == "PROCESS_REVIEW_PENDING" || l.Action == "PROCESS_REVIEW_APPROVED" || l.Action == "PROCESS_REVIEW_REJECTED"))
+            .OrderByDescending(l => l.CreatedAt)
+            .ToListAsync();
+
+        var result = new List<object>();
+        foreach (var log in logs)
+        {
+            string processId = string.Empty;
+            string processTitle = "Processo";
+            string? rejectionReason = null;
+            int xpEarned = 25;
+
+            if (!string.IsNullOrWhiteSpace(log.Details))
+            {
+                try
+                {
+                    var doc = JsonSerializer.Deserialize<JsonElement>(log.Details);
+                    if (doc.TryGetProperty("processId", out var pid)) processId = pid.GetString() ?? "";
+                    if (doc.TryGetProperty("processTitle", out var pt)) processTitle = pt.GetString() ?? processTitle;
+                    if (doc.TryGetProperty("xpEarned", out var xp)) xpEarned = xp.GetInt32();
+                    if (doc.TryGetProperty("rejectionReason", out var rr)) rejectionReason = rr.GetString();
+                }
+                catch { }
+            }
+
+            result.Add(new
+            {
+                id = log.Id,
+                processId,
+                processTitle,
+                xpEarned,
+                status = log.Action == "PROCESS_REVIEW_APPROVED" ? "Approved" : log.Action == "PROCESS_REVIEW_REJECTED" ? "Rejected" : "Pending",
+                rejectionReason,
+                createdAt = log.CreatedAt
+            });
+        }
+
+        return Ok(result);
+    }
+
+    [HttpGet("pending-reviews")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> GetPendingReviews()
+    {
+        var logs = await _context.LearningLogs
+            .Include(l => l.User)
+            .Where(l => l.Action == "PROCESS_REVIEW_PENDING")
+            .OrderBy(l => l.CreatedAt)
+            .ToListAsync();
+
+        var result = new List<object>();
+        foreach (var log in logs)
+        {
+            string processId = string.Empty;
+            string processTitle = "Revisão de Processo";
+            int xpEarned = 25;
+
+            if (!string.IsNullOrWhiteSpace(log.Details))
+            {
+                try
+                {
+                    var doc = JsonSerializer.Deserialize<JsonElement>(log.Details);
+                    if (doc.TryGetProperty("processId", out var pid)) processId = pid.GetString() ?? "";
+                    if (doc.TryGetProperty("processTitle", out var pt)) processTitle = pt.GetString() ?? processTitle;
+                    if (doc.TryGetProperty("xpEarned", out var xp)) xpEarned = xp.GetInt32();
+                }
+                catch { }
+            }
+
+            result.Add(new
+            {
+                id = log.Id,
+                userId = log.UserId,
+                userName = log.User?.FullName ?? "Colaborador",
+                userEmail = log.User?.Email ?? "",
+                processId,
+                processTitle,
+                xpEarned,
+                createdAt = log.CreatedAt
+            });
+        }
+
+        return Ok(result);
+    }
+
+    [HttpPost("reviews/{logId:guid}/approve")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> ApproveProcessReview(Guid logId)
+    {
+        var log = await _context.LearningLogs.FirstOrDefaultAsync(l => l.Id == logId);
+        if (log == null) return NotFound(new { message = "Solicitação de revisão não encontrada." });
+        if (log.Action != "PROCESS_REVIEW_PENDING")
+            return BadRequest(new { message = "Esta revisão já foi processada." });
+
+        int xpEarned = 25;
+        if (!string.IsNullOrWhiteSpace(log.Details))
+        {
+            try
+            {
+                var doc = JsonSerializer.Deserialize<JsonElement>(log.Details);
+                if (doc.TryGetProperty("xpEarned", out var xp)) xpEarned = xp.GetInt32();
+            }
+            catch { }
+        }
+
+        log.Action = "PROCESS_REVIEW_APPROVED";
+        await _context.SaveChangesAsync();
+
+        if (xpEarned > 0)
+        {
+            await _userStatsService.AddXpAsync(log.UserId, xpEarned);
+        }
+
+        return Ok(new { message = "Revisão de processo aprovada e NexPoints creditados!", xpCredited = xpEarned });
+    }
+
+    [HttpPost("reviews/{logId:guid}/reject")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> RejectProcessReview(Guid logId, [FromBody] ProcessRejectRequest? request = null)
+    {
+        var log = await _context.LearningLogs.FirstOrDefaultAsync(l => l.Id == logId);
+        if (log == null) return NotFound(new { message = "Solicitação de revisão não encontrada." });
+        if (log.Action != "PROCESS_REVIEW_PENDING")
+            return BadRequest(new { message = "Esta revisão já foi processada." });
+
+        string processId = "";
+        string processTitle = "Revisão de Processo";
+        int xpEarned = 25;
+        if (!string.IsNullOrWhiteSpace(log.Details))
+        {
+            try
+            {
+                var doc = JsonSerializer.Deserialize<JsonElement>(log.Details);
+                if (doc.TryGetProperty("processId", out var pid)) processId = pid.GetString() ?? "";
+                if (doc.TryGetProperty("processTitle", out var pt)) processTitle = pt.GetString() ?? processTitle;
+                if (doc.TryGetProperty("xpEarned", out var xp)) xpEarned = xp.GetInt32();
+            }
+            catch { }
+        }
+
+        log.Action = "PROCESS_REVIEW_REJECTED";
+        log.Details = JsonSerializer.Serialize(new
+        {
+            processId,
+            processTitle,
+            xpEarned,
+            rejectionReason = string.IsNullOrWhiteSpace(request?.Reason) ? "Reprovado pela Administração." : request.Reason.Trim()
+        });
+        await _context.SaveChangesAsync();
+
+        return Ok(new { message = "Revisão de processo reprovada." });
     }
 
     [HttpPost]
@@ -388,10 +672,22 @@ public class ProcessesController : ControllerBase
             authorPhoto = p.Author?.PhotoUrl == "MUST_CHANGE_PWD" ? null : p.Author?.PhotoUrl,
             status = p.Status == ProcessStatus.Approved ? "Ativo" : p.Status == ProcessStatus.Pending ? "Em Revisão" : "Arquivado",
             rawStatus = p.Status.ToString(),
+            rejectionReason = p.RejectionReason,
             steps,
             createdAt = p.CreatedAt
         };
     }
+}
+
+public class ProcessRejectRequest
+{
+    public string? Reason { get; set; }
+}
+
+public class SaveDashboardConfigRequest
+{
+    public string? FeaturedProcessId { get; set; }
+    public List<string>? MainProcessIds { get; set; }
 }
 
 public class CreateProcessRequest

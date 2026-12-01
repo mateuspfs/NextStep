@@ -23,6 +23,7 @@ export interface NexPRedemption {
   userPhoto?: string
   userPoints: number
   status: 'Pending' | 'Approved' | 'Rejected'
+  rejectionReason?: string
   createdAt: string
 }
 
@@ -216,9 +217,14 @@ export function saveDashboardConfig(config: DashboardConfig): void {
 export interface SavedActivityInsight {
   id: string
   activityTitle: string
+  userId?: string
   userName?: string
+  modality?: string
+  category?: string
+  level?: number
   insightText: string
   wrongQuestionsSummary: string[]
+  wrongQaItems?: { question: string; correctAnswer: string }[]
   createdAt: string
 }
 

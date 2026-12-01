@@ -155,6 +155,14 @@ try
                 ALTER TABLE ""Users"" ADD COLUMN IF NOT EXISTS ""MustChangePassword"" boolean NOT NULL DEFAULT false;
                 ALTER TABLE ""Users"" ADD COLUMN IF NOT EXISTS ""PasswordResetRequested"" boolean NOT NULL DEFAULT false;
                 ALTER TABLE ""Users"" ADD COLUMN IF NOT EXISTS ""PasswordResetRequestedAt"" timestamp without time zone NULL;
+                ALTER TABLE ""Processes"" ADD COLUMN IF NOT EXISTS ""RejectionReason"" text NULL;
+                ALTER TABLE ""Contents"" ADD COLUMN IF NOT EXISTS ""RejectionReason"" text NULL;
+                CREATE TABLE IF NOT EXISTS ""DashboardConfigs"" (
+                    ""Id"" integer PRIMARY KEY,
+                    ""FeaturedProcessId"" text NULL,
+                    ""MainProcessIdsJson"" text NULL,
+                    ""UpdatedAt"" timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
                 UPDATE ""Users"" SET ""MustChangePassword"" = true, ""PhotoUrl"" = NULL WHERE ""PhotoUrl"" = 'MUST_CHANGE_PWD';
             ");
             await DbSeeder.SeedDataOnlyAsync(context);

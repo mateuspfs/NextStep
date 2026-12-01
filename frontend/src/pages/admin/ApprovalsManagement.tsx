@@ -21,6 +21,7 @@ import {
   statsApi,
   resolveMediaUrl,
   ProcessDto,
+  PendingProcessReviewDto,
   Content,
   User,
   PendingQuizXpApproval,
@@ -32,12 +33,13 @@ import Button from '../../components/ui/Button'
 import Badge from '../../components/ui/Badge'
 import DescriptionRenderer from '../../components/ui/DescriptionRenderer'
 
-type RequestType = 'Processo' | 'Conteúdo' | 'Atividade (NexPoints)' | 'Recompensa NexP'
+type RequestType = 'Processo' | 'Revisão de Processo' | 'Conteúdo' | 'Atividade (NexPoints)' | 'Recompensa NexP'
 
 interface UnifiedRequestItem {
   id: string
   requestType: RequestType
   status: 'Pending' | 'Approved' | 'Rejected'
+  rejectionReason?: string
   createdAt: string
   // User info
   userId?: string
@@ -66,6 +68,7 @@ export default function ApprovalsManagement() {
   const { token } = useAuth()
 
   const [pendingProcesses, setPendingProcesses] = useState<ProcessDto[]>([])
+  const [pendingReviews, setPendingReviews] = useState<PendingProcessReviewDto[]>([])
   const [allProcesses, setAllProcesses] = useState<ProcessDto[]>([])
   const [pendingContents, setPendingContents] = useState<Content[]>([])
   const [allContents, setAllContents] = useState<Content[]>([])
@@ -83,12 +86,14 @@ export default function ApprovalsManagement() {
   const [selectedItem, setSelectedItem] = useState<UnifiedRequestItem | null>(null)
   const [expandedRequestDetail, setExpandedRequestDetail] = useState(true)
   const [isProcessing, setIsProcessing] = useState(false)
+  const [rejectionReasonInput, setRejectionReasonInput] = useState('')
 
   const loadAllData = useCallback(async () => {
     setLoading(true)
     try {
-      const [pendProcRes, allProcRes, pendContRes, contRes, pendXpRes, usersRes] = await Promise.allSettled([
+      const [pendProcRes, pendRevRes, allProcRes, pendContRes, contRes, pendXpRes, usersRes] = await Promise.allSettled([
         processesApi.getPending(token || undefined),
+        processesApi.getPendingReviews(token || undefined),
         processesApi.getAll(token || undefined),
         caseStudiesApi.getPending(token || undefined),
         caseStudiesApi.getAdminAll(token || undefined),
@@ -98,6 +103,9 @@ export default function ApprovalsManagement() {
 
       if (pendProcRes.status === 'fulfilled' && pendProcRes.value) {
         setPendingProcesses(pendProcRes.value)
+      }
+      if (pendRevRes.status === 'fulfilled' && pendRevRes.value) {
+        setPendingReviews(pendRevRes.value)
       }
       if (allProcRes.status === 'fulfilled' && allProcRes.value) {
         setAllProcesses(allProcRes.value)
@@ -146,6 +154,7 @@ export default function ApprovalsManagement() {
         id: p.id,
         requestType: 'Processo',
         status: p.rawStatus === 'Rejected' ? 'Rejected' : 'Approved',
+        rejectionReason: p.rejectionReason,
         createdAt: p.createdAt || new Date().toISOString(),
         userId: p.authorId,
         userName: p.author || 'Colaborador',
@@ -156,6 +165,20 @@ export default function ApprovalsManagement() {
         processDescription: p.description,
         processCategory: p.category,
       })),
+    ...pendingReviews.map((rev): UnifiedRequestItem => ({
+      id: rev.id,
+      requestType: 'Revisão de Processo',
+      status: 'Pending',
+      createdAt: rev.createdAt || new Date().toISOString(),
+      userId: rev.userId,
+      userName: rev.userName || 'Colaborador',
+      userPhoto: rev.userPhoto,
+      userPoints: rev.userPoints ?? 0,
+      processTitle: rev.processTitle,
+      processSubtitle: `Conclusão de Checklist de Revisão (+${rev.xpAmount} NexP ao aprovar)`,
+      processCategory: rev.category || 'Processos',
+      quizXpEarned: rev.xpAmount,
+    })),
     ...pendingContents.map((c): UnifiedRequestItem => ({
       id: c.id,
       requestType: 'Conteúdo',
@@ -187,6 +210,7 @@ export default function ApprovalsManagement() {
       id: r.id,
       requestType: 'Recompensa NexP',
       status: r.status,
+      rejectionReason: r.rejectionReason,
       createdAt: r.createdAt,
       userId: r.userId,
       userName: r.userName,
@@ -244,6 +268,8 @@ export default function ApprovalsManagement() {
     try {
       if (item.requestType === 'Processo') {
         await processesApi.approve(item.id, token || undefined)
+      } else if (item.requestType === 'Revisão de Processo') {
+        await processesApi.approveReview(item.id, token || undefined)
       } else if (item.requestType === 'Conteúdo') {
         await caseStudiesApi.approve(item.id, token || undefined)
       } else if (item.requestType === 'Atividade (NexPoints)') {
@@ -259,6 +285,7 @@ export default function ApprovalsManagement() {
         }
       }
       setSelectedItem(null)
+      setRejectionReasonInput('')
       showToast('Solicitação aprovada com sucesso!', {
         type: 'success',
         subtitle: item.processTitle || item.quizTitle || item.productTitle,
@@ -270,22 +297,30 @@ export default function ApprovalsManagement() {
   }
 
   const handleRejectItem = async (item: UnifiedRequestItem) => {
+    const reason = rejectionReasonInput.trim()
+    if (!reason) {
+      showToast('Informe o motivo da reprovação antes de confirmar.', { type: 'error' })
+      return
+    }
     setIsProcessing(true)
     try {
       if (item.requestType === 'Processo') {
-        await processesApi.reject(item.id, token || undefined)
+        await processesApi.reject(item.id, reason, token || undefined)
+      } else if (item.requestType === 'Revisão de Processo') {
+        await processesApi.rejectReview(item.id, reason, token || undefined)
       } else if (item.requestType === 'Conteúdo') {
-        await caseStudiesApi.reject(item.id, token || undefined)
+        await caseStudiesApi.reject(item.id, reason, token || undefined)
       } else if (item.requestType === 'Atividade (NexPoints)') {
-        await quizzesApi.rejectAttemptXp(item.id, token || undefined)
+        await quizzesApi.rejectAttemptXp(item.id, reason, token || undefined)
       } else {
         const updated = redemptions.map((r) =>
-          r.id === item.id ? { ...r, status: 'Rejected' as const } : r
+          r.id === item.id ? { ...r, status: 'Rejected' as const, rejectionReason: reason } : r
         )
         saveNexPRedemptions(updated)
         setRedemptions(updated)
       }
       setSelectedItem(null)
+      setRejectionReasonInput('')
       showToast('Solicitação reprovada.', {
         type: 'info',
         subtitle: item.processTitle || item.quizTitle || item.productTitle,
@@ -334,7 +369,7 @@ export default function ApprovalsManagement() {
         />
 
         <div className="flex flex-wrap items-center gap-2">
-          {(['Todos', 'Processo', 'Conteúdo', 'Atividade (NexPoints)', 'Recompensa NexP'] as const).map((t) => (
+          {(['Todos', 'Processo', 'Revisão de Processo', 'Conteúdo', 'Atividade (NexPoints)', 'Recompensa NexP'] as const).map((t) => (
             <button
               key={t}
               onClick={() => {
@@ -350,6 +385,10 @@ export default function ApprovalsManagement() {
               ) : t === 'Processo' ? (
                 <>
                   <ClipboardList className="w-3.5 h-3.5" /> Processos
+                </>
+              ) : t === 'Revisão de Processo' ? (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Revisões
                 </>
               ) : t === 'Conteúdo' ? (
                 <>
@@ -395,6 +434,7 @@ export default function ApprovalsManagement() {
               key={`${item.requestType}-${item.id}`}
               onClick={() => {
                 setExpandedRequestDetail(true)
+                setRejectionReasonInput(item.rejectionReason || '')
                 setSelectedItem(item)
               }}
               className="p-5 cursor-pointer hover:shadow-md hover:border-blue-300 transition-all flex flex-col justify-between gap-4"
@@ -426,7 +466,7 @@ export default function ApprovalsManagement() {
 
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
                 <p className="text-xs font-bold text-slate-900 truncate">
-                  {item.requestType === 'Processo' || item.requestType === 'Conteúdo'
+                  {item.requestType === 'Processo' || item.requestType === 'Conteúdo' || item.requestType === 'Revisão de Processo'
                     ? item.processTitle
                     : item.requestType === 'Atividade (NexPoints)'
                     ? item.quizTitle
@@ -435,6 +475,8 @@ export default function ApprovalsManagement() {
                 <p className="text-[11px] text-slate-500 truncate mt-0.5">
                   {item.requestType === 'Processo' || item.requestType === 'Conteúdo'
                     ? `${item.processCategory} • ${item.processSubtitle} (+50 NexP ao aprovar)`
+                    : item.requestType === 'Revisão de Processo'
+                    ? `${item.processCategory} • Revisão concluída (+${item.quizXpEarned || 25} NexP ao aprovar)`
                     : item.requestType === 'Atividade (NexPoints)'
                     ? `Desempenho: ${item.quizScore}% (${item.quizCorrect}/${item.quizTotal}) • +${item.quizXpEarned} NexP`
                     : `Resgate de Produto • Custo: ${item.productCost} NexP`}
@@ -585,6 +627,19 @@ export default function ApprovalsManagement() {
                     </div>
                   )}
                 </div>
+              ) : selectedItem.requestType === 'Revisão de Processo' ? (
+                <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-2">
+                  <span className="text-xs font-bold uppercase text-emerald-700">
+                    Validação de Revisão de Processo (1x por colaborador)
+                  </span>
+                  <h4 className="text-base font-bold text-slate-900">{selectedItem.processTitle}</h4>
+                  <p className="text-xs text-slate-700">
+                    Categoria: <strong>{selectedItem.processCategory || 'Processos'}</strong>
+                  </p>
+                  <p className="text-sm font-extrabold text-emerald-700 pt-1">
+                    Crédito pendente de aprovação: +{selectedItem.quizXpEarned || 25} NexPoints
+                  </p>
+                </div>
               ) : selectedItem.requestType === 'Atividade (NexPoints)' ? (
                 <div className="p-4 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-2">
                   <span className="text-xs font-bold uppercase text-indigo-700">
@@ -618,26 +673,50 @@ export default function ApprovalsManagement() {
                 </div>
               )}
 
+              {/* Motivo de reprovação (exibido se reprovado ou campo obrigatório para reprovar pendentes) */}
+              {selectedItem.status === 'Rejected' && selectedItem.rejectionReason && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
+                  <strong>Motivo da reprovação registrado:</strong> {selectedItem.rejectionReason}
+                </div>
+              )}
+
+              {selectedItem.status === 'Pending' && (
+                <div className="space-y-1.5 pt-2 border-t border-slate-200">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Motivo da Reprovação (obrigatório caso reprove esta solicitação)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={rejectionReasonInput}
+                    onChange={(e) => setRejectionReasonInput(e.target.value)}
+                    placeholder="Explique ao colaborador o motivo da reprovação ou o que precisa ser ajustado..."
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-400"
+                  />
+                </div>
+              )}
+
               {/* Approve / Reject Actions */}
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
-                <Button
-                  variant="outline"
-                  className="text-red-600 border-red-200 hover:bg-red-50"
-                  disabled={isProcessing}
-                  onClick={() => handleRejectItem(selectedItem)}
-                >
-                  <XCircle className="w-4 h-4 mr-1.5" /> Reprovar Solicitação
-                </Button>
-                <Button disabled={isProcessing} onClick={() => handleApproveItem(selectedItem)}>
-                  {isProcessing ? (
-                    'Processando...'
-                  ) : (
-                    <>
-                      <CheckCircle2 className="w-4 h-4 mr-1.5" /> Aprovar Solicitação
-                    </>
-                  )}
-                </Button>
-              </div>
+              {selectedItem.status === 'Pending' && (
+                <div className="flex items-center justify-end gap-3 pt-2">
+                  <Button
+                    variant="outline"
+                    className="text-red-600 border-red-200 hover:bg-red-50"
+                    disabled={isProcessing}
+                    onClick={() => handleRejectItem(selectedItem)}
+                  >
+                    <XCircle className="w-4 h-4 mr-1.5" /> Reprovar Solicitação
+                  </Button>
+                  <Button disabled={isProcessing} onClick={() => handleApproveItem(selectedItem)}>
+                    {isProcessing ? (
+                      'Processando...'
+                    ) : (
+                      <>
+                        <CheckCircle2 className="w-4 h-4 mr-1.5" /> Aprovar Solicitação
+                      </>
+                    )}
+                  </Button>
+                </div>
+              )}
             </Card>
           </div>
         )

@@ -211,24 +211,14 @@ export default function Profile() {
           </div>
 
           {!isAdmin && (
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 w-full md:w-auto md:min-w-[240px] border border-white/10">
-              <div className="flex items-center justify-between text-xs text-slate-200 mb-1.5">
+            <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 w-full md:w-auto md:min-w-[220px] border border-white/10">
+              <div className="flex items-center justify-between text-xs text-slate-200 mb-1">
                 <span>Experiência Total</span>
-                <span className="font-bold text-amber-300">{stats?.totalXp || 0} XP</span>
+                <span className="font-bold text-amber-300 text-base">{stats?.totalXp || 0} XP</span>
               </div>
-              <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden mb-2">
-                <div
-                  className="h-full bg-gradient-to-r from-amber-400 to-yellow-500 rounded-full transition-all"
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      stats ? ((stats.totalXp % 100) / 100) * 100 || 35 : 35
-                    )}%`
-                  }}
-                />
-              </div>
-              <p className="text-[11px] text-slate-300">
-                Faltam <strong>{stats?.xpToNextLevel || 65} XP</strong> para alcançar o Nível {(stats?.currentLevel || 1) + 1}
+              <p className="text-xs text-slate-300">
+                Posição atual no ranking:{' '}
+                <strong className="text-white">{userPosition ? `${userPosition}º lugar` : 'Sem posição'}</strong>
               </p>
             </div>
           )}
@@ -271,7 +261,7 @@ export default function Profile() {
             <Card className="p-5">
               <p className="text-xs font-medium text-slate-500 uppercase">XP Acumulado</p>
               <p className="text-3xl font-bold text-slate-900 mt-1">{stats?.totalXp || 0}</p>
-              <p className="text-xs text-blue-600 mt-1">Nível {stats?.currentLevel || 1} na plataforma</p>
+              <p className="text-xs text-blue-600 mt-1">Experiência total acumulada</p>
             </Card>
             <Card className="p-5">
               <p className="text-xs font-medium text-slate-500 uppercase">Atividades Concluídas</p>
@@ -520,6 +510,11 @@ export default function Profile() {
                     Categoria: {sub.categoryName || 'Geral'} • Enviado em{' '}
                     {new Date(sub.createdAt).toLocaleDateString('pt-BR')}
                   </p>
+                  {sub.status === 2 && sub.rejectionReason && (
+                    <div className="mt-1.5 px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                      <strong>Motivo da reprovação:</strong> {sub.rejectionReason}
+                    </div>
+                  )}
                 </div>
                 <Button size="sm" variant="outline" onClick={() => navigate('/knowledge')}>
                   Ver na Base

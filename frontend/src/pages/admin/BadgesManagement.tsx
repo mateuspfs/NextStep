@@ -144,6 +144,7 @@ export default function BadgesManagement() {
   const [badgeCriteriaSql, setBadgeCriteriaSql] = useState(DEFAULT_BADGE_SQL)
   const [isSaving, setIsSaving] = useState(false)
   const [isRunningWorker, setIsRunningWorker] = useState(false)
+  const [isGeneratingSql, setIsGeneratingSql] = useState(false)
 
   const loadBadges = useCallback(async () => {
     setLoading(true)
@@ -636,12 +637,44 @@ WHERE u."Role" = 0
                     </button>
                     <button
                       type="button"
+                      disabled={isGeneratingSql}
+                      onClick={async () => {
+                        if (!badgeName.trim() && !badgeDesc.trim()) {
+                          showToast('Preencha o nome ou a descrição do emblema para a IA gerar a lógica.', { type: 'warning' })
+                          return
+                        }
+                        setIsGeneratingSql(true)
+                        try {
+                          const res = await badgesApi.generateSql(
+                            {
+                              name: badgeName.trim() || 'Emblema',
+                              description: badgeDesc.trim() || badgeName.trim(),
+                              requiredPoints: Number(badgePoints) || 0,
+                            },
+                            token || undefined
+                          )
+                          setBadgeCriteriaSql(res.sql)
+                          showToast(
+                            res.usedGemini ? 'Lógica SQL gerada com Gemini IA!' : 'Lógica SQL gerada pelo assistente!',
+                            { type: 'success' }
+                          )
+                        } catch {
+                          showToast('Não foi possível gerar a lógica SQL automaticamente.', { type: 'error' })
+                        } finally {
+                          setIsGeneratingSql(false)
+                        }
+                      }}
+                      className="text-[10px] font-bold px-2.5 py-0.5 rounded bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      {isGeneratingSql ? 'Gerando com IA...' : 'Gerar Lógica com IA'}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() =>
                         setBadgeCriteriaSql(`SELECT u."Id"
 FROM "Users" u
-INNER JOIN "UserStats" s ON s."UserId" = u."Id"
 WHERE u."Role" = 0
-  AND s."CoursesCompleted" >= 3
+  AND (SELECT COUNT(*) FROM "Processes" p WHERE p."AuthorId" = u."Id" AND p."Status" = 1) >= 3
   AND NOT EXISTS (
       SELECT 1 FROM "UserBadges" ub
       WHERE ub."UserId" = u."Id" AND ub."BadgeId" = @BadgeId
@@ -649,7 +682,7 @@ WHERE u."Role" = 0
                       }
                       className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
                     >
-                      Cursos &gt;= 3
+                      Processos &gt;= 3
                     </button>
                     <button
                       type="button"

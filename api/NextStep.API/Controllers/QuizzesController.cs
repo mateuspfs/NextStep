@@ -571,7 +571,7 @@ public class QuizzesController : ControllerBase
 
     [HttpPost("attempts/{logId:guid}/reject-xp")]
     [Authorize(Roles = "Admin")]
-    public async Task<IActionResult> RejectAttemptXp(Guid logId)
+    public async Task<IActionResult> RejectAttemptXp(Guid logId, [FromBody] RejectXpRequest? request = null)
     {
         var log = await _context.LearningLogs.FirstOrDefaultAsync(l => l.Id == logId);
         if (log == null) return NotFound(new { message = "Solicitação de pontuação não encontrada." });
@@ -580,7 +580,32 @@ public class QuizzesController : ControllerBase
             return BadRequest(new { message = "Esta solicitação de pontuação já foi processada." });
         }
 
+        string quizTitle = "Atividade Concluída";
+        int scorePercentage = 0, correctCount = 0, totalQuestions = 0, xpEarned = 0;
+        if (!string.IsNullOrWhiteSpace(log.Details))
+        {
+            try
+            {
+                var doc = JsonSerializer.Deserialize<JsonElement>(log.Details);
+                if (doc.TryGetProperty("quizTitle", out var qt)) quizTitle = qt.GetString() ?? quizTitle;
+                if (doc.TryGetProperty("scorePercentage", out var sp)) scorePercentage = sp.GetInt32();
+                if (doc.TryGetProperty("correctCount", out var cc)) correctCount = cc.GetInt32();
+                if (doc.TryGetProperty("totalQuestions", out var tq)) totalQuestions = tq.GetInt32();
+                if (doc.TryGetProperty("xpEarned", out var xp)) xpEarned = xp.GetInt32();
+            }
+            catch { }
+        }
+
         log.Action = "QUIZ_XP_REJECTED";
+        log.Details = JsonSerializer.Serialize(new
+        {
+            quizTitle,
+            scorePercentage,
+            correctCount,
+            totalQuestions,
+            xpEarned,
+            rejectionReason = string.IsNullOrWhiteSpace(request?.Reason) ? "Reprovado pela Administração." : request.Reason.Trim()
+        });
         await _context.SaveChangesAsync();
 
         return Ok(new { message = "Solicitação de NexPoints reprovada." });
@@ -1162,4 +1187,9 @@ public class GenerateLearningInsightRequest
     public string ActivityTitle { get; set; } = string.Empty;
     public string Score { get; set; } = string.Empty;
     public List<InsightQuestionAnswerDto> QaList { get; set; } = new();
+}
+
+public class RejectXpRequest
+{
+    public string? Reason { get; set; }
 }

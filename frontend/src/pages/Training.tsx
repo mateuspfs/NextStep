@@ -290,14 +290,6 @@ export default function Training() {
           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">Atividades e Treinamentos</h1>
           <p className="text-sm sm:text-base text-slate-600 mt-1">Aprimore suas competências, realize quizzes interativos e ganhe pontos de experiência.</p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="flex -space-x-2">
-            <div className="w-8 h-8 bg-blue-500 rounded-full border-2 border-white flex items-center justify-center text-white text-xs font-bold">AS</div>
-            <div className="w-8 h-8 bg-green-500 rounded-full border-2 border-white flex items-center justify-center text-white text-xs font-bold">CM</div>
-            <div className="w-8 h-8 bg-purple-500 rounded-full border-2 border-white flex items-center justify-center text-white text-xs font-bold">ML</div>
-          </div>
-          <span className="text-sm text-slate-600 font-medium">12 colegas online agora</span>
-        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

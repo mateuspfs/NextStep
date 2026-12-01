@@ -17,7 +17,7 @@ import {
   ChevronDown,
 } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
-import { usersApi, caseStudiesApi, processesApi, coursesApi, categoriesApi, quizzesApi, resolveMediaUrl, Content, ProcessDto } from '../../services/api'
+import { usersApi, caseStudiesApi, processesApi, quizzesApi, resolveMediaUrl, Content, ProcessDto } from '../../services/api'
 import { useApi } from '../../hooks/useApi'
 import {
   getSavedActivityInsights,
@@ -357,45 +357,138 @@ export default function UsersManagement() {
       ...prev,
       [activity.id]: aiInsightDraft.trim(),
     }))
-    const wrongQuestions = activity.qaList.filter((q) => !q.isCorrect).map((q) => q.question)
+    const wrongQa = activity.qaList.filter((q) => !q.isCorrect)
+    const wrongQuestions = wrongQa.map((q) => q.question)
     const updatedList = saveActivityInsight({
       id: `ins-${Date.now()}`,
       activityTitle: activity.title,
+      userId: user.id,
       userName: user.fullName,
+      category: activity.category,
       insightText: aiInsightDraft.trim(),
       wrongQuestionsSummary:
         wrongQuestions.length > 0
           ? wrongQuestions
           : ['Revisão avançada de procedimentos críticos da atividade'],
+      wrongQaItems: wrongQa.map((q) => ({
+        question: q.question,
+        correctAnswer: q.correctAnswer || 'Aplicar o procedimento padrão homologado pela equipe.',
+      })),
       createdAt: new Date().toISOString(),
     })
     setSavedInsightsList(updatedList)
+    showToast('Insight salvo na aba de Recursos de Aprendizagem!', { type: 'success' })
   }
 
   const handleCreateReinforcementActivity = async (insight: SavedActivityInsight) => {
     try {
-      const cats = await categoriesApi.getAll(token || undefined)
-      const catId = cats?.[0]?.id
-      if (catId) {
-        await coursesApi.create(
-          {
-            title: `Reforço Dirigido: ${insight.activityTitle}`,
-            description: `Atividade gerada a partir de Insights de IA com foco nas questões mais erradas: ${insight.wrongQuestionsSummary.join(' | ')}`,
-            totalLessons: Math.max(2, insight.wrongQuestionsSummary.length),
-            totalXp: 120,
-            level: 1,
-            categoryId: catId,
-          },
-          token || undefined
+      const allQuizzes = await quizzesApi.getAll(token || undefined).catch(() => [])
+      const originalQuiz = allQuizzes.find(
+        (q) => q.title.trim().toLowerCase() === insight.activityTitle.trim().toLowerCase()
+      )
+
+      const modality = originalQuiz?.modality || insight.modality || 'Múltipla Escolha'
+      const category = originalQuiz?.category || insight.category || 'Processos'
+      const level = originalQuiz?.level || insight.level || 1
+      const isDissertative = modality.toLowerCase().includes('dissert')
+
+      const baseItems =
+        insight.wrongQaItems && insight.wrongQaItems.length > 0
+          ? insight.wrongQaItems
+          : insight.wrongQuestionsSummary.map((q) => ({
+              question: q,
+              correctAnswer: 'Seguir rigorosamente o procedimento oficial documentado na NextStep.',
+            }))
+
+      const questions = baseItems.map((item) => {
+        const matchedOrigQuestion = originalQuiz?.questions?.find(
+          (oq) => oq.questionText.trim().toLowerCase() === item.question.trim().toLowerCase()
         )
+        if (matchedOrigQuestion && matchedOrigQuestion.options && matchedOrigQuestion.options.length > 0) {
+          return {
+            questionText: matchedOrigQuestion.questionText,
+            options: matchedOrigQuestion.options.map((o) => ({
+              optionText: o.optionText,
+              isCorrect: o.isCorrect,
+            })),
+          }
+        }
+
+        if (isDissertative) {
+          return {
+            questionText: item.question,
+            options: [
+              {
+                optionText: item.correctAnswer || 'Resposta esperada conforme documentação interna.',
+                isCorrect: true,
+              },
+            ],
+          }
+        }
+
+        return {
+          questionText: item.question,
+          options: [
+            {
+              optionText: item.correctAnswer || 'Aplicar o procedimento oficial homologado.',
+              isCorrect: true,
+            },
+            {
+              optionText: 'Ignorar a etapa de validação para ganhar velocidade operacional.',
+              isCorrect: false,
+            },
+            {
+              optionText: 'Delegar sem registrar o histórico ou evidências na plataforma.',
+              isCorrect: false,
+            },
+            {
+              optionText: 'Executar fora do padrão definido sem aprovação prévia.',
+              isCorrect: false,
+            },
+          ],
+        }
+      })
+
+      const createdQuiz = await quizzesApi.create(
+        {
+          title: `Reforço Dirigido: ${insight.activityTitle}`,
+          description: `Atividade de reforço (${modality}) gerada automaticamente a partir dos Insights de IA com foco nas questões erradas por ${insight.userName || 'colaborador'}.`,
+          category,
+          modality,
+          sourceTitle: insight.activityTitle,
+          xpAmount: originalQuiz?.xpAmount || 100,
+          level,
+          questions,
+        },
+        token || undefined
+      )
+
+      const targetUserId =
+        insight.userId ||
+        users?.find((u) => u.fullName.toLowerCase() === (insight.userName || '').toLowerCase())?.id
+
+      if (createdQuiz?.id && targetUserId) {
+        await quizzesApi.assignUsers(createdQuiz.id, [targetUserId], token || undefined)
       }
-    } catch {
-      // fallback notification
+
+      const assignedMsg = targetUserId
+        ? ` e direcionada automaticamente para ${insight.userName || 'o colaborador'}`
+        : ''
+
+      showToast('Atividade de reforço criada!', {
+        type: 'success',
+        subtitle: `Modalidade: ${modality}${assignedMsg}.`,
+      })
+      setReinforcementFeedback(
+        `Atividade "${createdQuiz.title}" (${modality}) criada com as questões mais erradas${assignedMsg}!`
+      )
+      setTimeout(() => setReinforcementFeedback(null), 6000)
+    } catch (err) {
+      showToast('Erro ao criar atividade de reforço', {
+        type: 'error',
+        subtitle: err instanceof Error ? err.message : 'Tente novamente.',
+      })
     }
-    setReinforcementFeedback(
-      `Nova atividade de fixação "Reforço Dirigido: ${insight.activityTitle}" criada com sucesso com base nas questões mais erradas!`
-    )
-    setTimeout(() => setReinforcementFeedback(null), 5000)
   }
 
   if (loading) {
@@ -431,6 +524,57 @@ export default function UsersManagement() {
           + Novo Usuário (Senha Temporária)
         </Button>
       </div>
+
+      {/* Banner de Solicitações de Reset de Senha */}
+      {(() => {
+        const resetRequesters = (users || []).filter((u) => u.passwordResetRequested)
+        if (resetRequesters.length === 0) return null
+        return (
+          <Card className="p-4 bg-amber-50 border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-lg bg-amber-200/70 text-amber-900 flex items-center justify-center shrink-0">
+                <KeyRound className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-amber-950">
+                  {resetRequesters.length} colaborador(es) solicitaram redefinição de senha
+                </h3>
+                <p className="text-xs text-amber-800 mt-0.5">
+                  {resetRequesters.map((u) => `${u.fullName} (${u.email})`).join(', ')}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              {resetRequesters.slice(0, 2).map((u) => (
+                <Button
+                  key={u.id}
+                  size="sm"
+                  onClick={() => {
+                    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+                    let rnd = 'Ns!'
+                    for (let i = 0; i < 7; i++) {
+                      rnd += chars[Math.floor(Math.random() * chars.length)]
+                    }
+                    rnd += '9'
+                    setEditingUser(u)
+                    setNewUser({
+                      fullName: u.fullName,
+                      email: u.email,
+                      password: rnd,
+                      photoUrl: u.photoUrl || '',
+                      role: normalizeRole(u.role),
+                    })
+                    setError('')
+                    setShowCreateModal(true)
+                  }}
+                >
+                  Redefinir: {u.fullName.split(' ')[0]}
+                </Button>
+              ))}
+            </div>
+          </Card>
+        )
+      })()}
 
       {/* Tabs: Lista Expansiva de Usuários vs Aba de Insights / Recursos de Aprendizagem */}
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
