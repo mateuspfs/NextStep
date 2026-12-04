@@ -163,6 +163,14 @@ try
                     ""MainProcessIdsJson"" text NULL,
                     ""UpdatedAt"" timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
+                CREATE TABLE IF NOT EXISTS ""NotificationReads"" (
+                    ""Id"" uuid PRIMARY KEY,
+                    ""UserId"" uuid NOT NULL,
+                    ""NotificationId"" text NOT NULL,
+                    ""IsRead"" boolean NOT NULL DEFAULT true,
+                    ""ReadAt"" timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE (""UserId"", ""NotificationId"")
+                );
                 UPDATE ""Users"" SET ""MustChangePassword"" = true, ""PhotoUrl"" = NULL WHERE ""PhotoUrl"" = 'MUST_CHANGE_PWD';
             ");
             await DbSeeder.SeedDataOnlyAsync(context);

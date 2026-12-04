@@ -125,7 +125,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
       if (document.visibilityState !== 'visible') return
       await Promise.allSettled([refreshStats(), pollWorkerNotifications()])
     }
-    const timer = window.setInterval(pollStatsAndBadges, 15000)
+    const timer = window.setInterval(pollStatsAndBadges, 5000)
     const handleFocus = () => {
       if (document.visibilityState === 'visible') {
         refreshStats()

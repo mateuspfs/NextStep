@@ -158,6 +158,36 @@ export const healthApi = {
   check: () => apiRequest<HealthStatus>('/health'),
 }
 
+// Notifications (PostgreSQL-backed with isRead)
+export interface NotificationDto {
+  id: string
+  title: string
+  description: string
+  path: string
+  variant: 'info' | 'approved' | 'rejected' | 'warning'
+  isRead: boolean
+  createdAt: string
+}
+
+export const notificationsApi = {
+  getAll: (token?: string) =>
+    apiRequest<NotificationDto[]>('/notifications', { token, silentError: true }),
+  markRead: (notificationId: string, token?: string) =>
+    apiRequest<{ id: string; isRead: boolean }>('/notifications/read', {
+      method: 'POST',
+      body: { notificationId },
+      token,
+      silentError: true,
+    }),
+  markAllRead: (notificationIds: string[], token?: string) =>
+    apiRequest<{ markedCount: number; isRead: boolean }>('/notifications/read-all', {
+      method: 'POST',
+      body: { notificationIds },
+      token,
+      silentError: true,
+    }),
+}
+
 // Auth
 export const authApi = {
   login: (email: string, password: string) =>
