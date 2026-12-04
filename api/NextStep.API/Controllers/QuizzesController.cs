@@ -597,6 +597,7 @@ public class QuizzesController : ControllerBase
         }
 
         log.Action = "QUIZ_XP_REJECTED";
+        log.CreatedAt = DateTime.UtcNow;
         log.Details = JsonSerializer.Serialize(new
         {
             quizTitle,
@@ -665,6 +666,7 @@ public class QuizzesController : ControllerBase
                 attempts.Add(new
                 {
                     id = log.Id,
+                    action = log.Action,
                     createdAt = log.CreatedAt,
                     details = doc
                 });

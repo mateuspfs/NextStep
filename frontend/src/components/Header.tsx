@@ -1,9 +1,9 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useNavigate, Link, useLocation } from 'react-router-dom'
 import { Search, HelpCircle, Zap, Bell, Settings, LogOut, X, Menu } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useUser } from '../contexts/UserContext'
-import { processesApi, quizzesApi, forumApi, caseStudiesApi, usersApi, resolveMediaUrl } from '../services/api'
+import { processesApi, quizzesApi, forumApi, caseStudiesApi, resolveMediaUrl } from '../services/api'
 import { getNexPRedemptions } from '../utils/nexpStore'
 
 interface SearchItem {
@@ -19,36 +19,71 @@ interface NotificationItem {
   title: string
   description: string
   time: string
-  read: boolean
+  timestamp: number
+  variant?: 'info' | 'approved' | 'rejected' | 'warning'
   path: string
 }
 
-const defaultNotifications: NotificationItem[] = [
-  {
-    id: 'n1',
-    title: 'Novo Processo Homologado',
-    description: 'Troca de senha dos clientes Master foi publicado na Central de Processos.',
-    time: 'há 2 horas',
-    read: false,
-    path: '/processes',
-  },
-  {
-    id: 'n2',
-    title: 'Solução Validada no Fórum',
-    description: 'Rafael Oliveira marcou uma solução oficial sobre latência de webhooks.',
-    time: 'há 4 horas',
-    read: false,
-    path: '/forum',
-  },
-  {
-    id: 'n3',
-    title: 'Desafio de IA Disponível',
-    description: 'Realize um quiz rápido de Compliance e ganhe +35 XP no Ranking Geral.',
-    time: 'hoje',
-    read: true,
-    path: '/training',
-  },
-]
+const POLLING_INTERVAL_MS = 15000
+
+function getReadNotifsStorageKey(userId?: string) {
+  return `nextstep_read_notifications_${userId || 'guest'}`
+}
+
+function getReadNotificationIds(userId?: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(getReadNotifsStorageKey(userId))
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) return new Set(parsed.map(String))
+    }
+  } catch {
+    // ignore
+  }
+  return new Set()
+}
+
+function persistReadNotificationIds(userId: string | undefined, ids: string[]): Set<string> {
+  const current = getReadNotificationIds(userId)
+  ids.forEach((id) => current.add(id))
+  const trimmed = Array.from(current).slice(-200)
+  try {
+    localStorage.setItem(getReadNotifsStorageKey(userId), JSON.stringify(trimmed))
+  } catch {
+    // ignore
+  }
+  return new Set(trimmed)
+}
+
+function formatNotificationTime(dateInput?: string | Date): { label: string; timestamp: number } {
+  let d: Date | null = null
+  if (dateInput instanceof Date) {
+    d = dateInput
+  } else if (typeof dateInput === 'string' && dateInput.trim()) {
+    const parsed = new Date(dateInput)
+    if (!Number.isNaN(parsed.getTime())) {
+      d = parsed
+    }
+  }
+  if (!d) {
+    d = new Date()
+  }
+
+  const now = new Date()
+  const isToday =
+    d.getDate() === now.getDate() &&
+    d.getMonth() === now.getMonth() &&
+    d.getFullYear() === now.getFullYear()
+
+  const hours = String(d.getHours()).padStart(2, '0')
+  const minutes = String(d.getMinutes()).padStart(2, '0')
+  if (isToday) {
+    return { label: `Hoje às ${hours}:${minutes}`, timestamp: d.getTime() }
+  }
+  const day = String(d.getDate()).padStart(2, '0')
+  const month = String(d.getMonth() + 1).padStart(2, '0')
+  return { label: `${day}/${month} às ${hours}:${minutes}`, timestamp: d.getTime() }
+}
 
 interface HeaderProps {
   onOpenPasswordReset?: () => void
@@ -60,7 +95,7 @@ export default function Header({ onOpenPasswordReset, onOpenMobileMenu }: Header
   const [showSearchDropdown, setShowSearchDropdown] = useState(false)
   const [searchItems, setSearchItems] = useState<SearchItem[]>([])
 
-  const [notifications, setNotifications] = useState<NotificationItem[]>(defaultNotifications)
+  const [notifications, setNotifications] = useState<NotificationItem[]>([])
   const [showNotifications, setShowNotifications] = useState(false)
   const [staticModalTab, setStaticModalTab] = useState<'team' | 'about' | 'devs' | 'help' | null>(null)
 
@@ -74,9 +109,9 @@ export default function Header({ onOpenPasswordReset, onOpenMobileMenu }: Header
 
   const isAdmin = user?.role === 'Admin'
   const isAdminPanel = location.pathname.startsWith('/admin')
-  const unreadCount = notifications.filter((n) => !n.read).length
+  const unreadCount = notifications.length
 
-  useEffect(() => {
+  const fetchNotificationsAndSearch = useCallback(async () => {
     const baseItems: SearchItem[] = [
       { id: 'p-dash', title: 'Início / Dashboard', subtitle: 'Visão geral e indicadores', type: 'Página', path: '/' },
       { id: 'p-proc', title: 'Central de Processos', subtitle: 'Fluxos operacionais e checklists', type: 'Página', path: '/processes' },
@@ -86,9 +121,18 @@ export default function Header({ onOpenPasswordReset, onOpenMobileMenu }: Header
       { id: 'p-nexp', title: 'NexP & Loja de Benefícios', subtitle: 'Resgate de prêmios, ranking e emblemas', type: 'Página', path: '/nexp' },
       { id: 'p-prof', title: 'Meu Perfil e Conquistas', subtitle: 'Evolução de carreira, XP e emblemas', type: 'Página', path: '/profile' },
     ]
-    setSearchItems(baseItems)
 
-    Promise.allSettled([
+    const [
+      procRes,
+      quizRes,
+      forumRes,
+      errRes,
+      kbRes,
+      myContRes,
+      myProcRes,
+      myRevRes,
+      myAttemptsRes,
+    ] = await Promise.allSettled([
       processesApi.getAll(token || undefined),
       quizzesApi.getAll(token || undefined),
       forumApi.getQuestions(token || undefined),
@@ -97,282 +141,334 @@ export default function Header({ onOpenPasswordReset, onOpenMobileMenu }: Header
       !isAdmin && token ? caseStudiesApi.getMySubmissions(token) : Promise.resolve([]),
       !isAdmin && token ? processesApi.getMySubmissions(token) : Promise.resolve([]),
       !isAdmin && token ? processesApi.getMyReviews(token) : Promise.resolve([]),
-      isAdmin && token ? processesApi.getPending(token) : Promise.resolve([]),
-      isAdmin && token ? caseStudiesApi.getPending(token) : Promise.resolve([]),
-      isAdmin && token ? processesApi.getPendingReviews(token) : Promise.resolve([]),
-      isAdmin && token ? quizzesApi.getPendingXp(token) : Promise.resolve([]),
-      isAdmin && token ? usersApi.getAll(token) : Promise.resolve([]),
-    ]).then(
-      ([
-        procRes,
-        quizRes,
-        forumRes,
-        errRes,
-        kbRes,
-        myContRes,
-        myProcRes,
-        myRevRes,
-        pendProcRes,
-        pendContRes,
-        pendRevRes,
-        pendXpRes,
-        allUsersRes,
-      ]) => {
-        const dynamic: SearchItem[] = [...baseItems]
-        if (procRes.status === 'fulfilled' && procRes.value) {
-          procRes.value.forEach((p) =>
-            dynamic.push({
-              id: `proc-${p.id}`,
-              title: p.title,
-              subtitle: `${p.category} • ${p.subtitle}`,
-              type: 'Processo',
-              path: '/processes',
-            })
-          )
-        }
-        if (quizRes.status === 'fulfilled' && quizRes.value) {
-          quizRes.value.forEach((q) =>
-            dynamic.push({
-              id: `quiz-${q.id}`,
-              title: q.title,
-              subtitle: `${q.questionsCount} questões • +${q.xpAmount} XP`,
-              type: 'Atividade',
-              path: '/training',
-            })
-          )
-        }
-        if (forumRes.status === 'fulfilled' && forumRes.value) {
-          forumRes.value.forEach((q) =>
-            dynamic.push({
-              id: `forum-${q.id}`,
-              title: q.title,
-              subtitle: `Fórum • ${q.tag}`,
-              type: 'Fórum',
-              path: '/forum',
-            })
-          )
-        }
-        if (errRes.status === 'fulfilled' && errRes.value) {
-          errRes.value.forEach((e) =>
-            dynamic.push({
-              id: `err-${e.id}`,
-              title: e.title,
-              subtitle: `Erro Conhecido • ${e.category}`,
-              type: 'Erro Conhecido',
-              path: '/knowledge',
-            })
-          )
-        }
-        setSearchItems(dynamic)
+      !isAdmin && token && user?.id ? quizzesApi.getUserAttempts(user.id, token) : Promise.resolve([]),
+    ])
 
-        const dynNotifs: NotificationItem[] = []
-        if (user?.mustChangePassword) {
+    const dynamic: SearchItem[] = [...baseItems]
+    if (procRes.status === 'fulfilled' && procRes.value) {
+      procRes.value.forEach((p) =>
+        dynamic.push({
+          id: `proc-${p.id}`,
+          title: p.title,
+          subtitle: `${p.category} • ${p.subtitle}`,
+          type: 'Processo',
+          path: '/processes',
+        })
+      )
+    }
+    if (quizRes.status === 'fulfilled' && quizRes.value) {
+      quizRes.value.forEach((q) =>
+        dynamic.push({
+          id: `quiz-${q.id}`,
+          title: q.title,
+          subtitle: `${q.questionsCount} questões • +${q.xpAmount} XP`,
+          type: 'Atividade',
+          path: '/training',
+        })
+      )
+    }
+    if (forumRes.status === 'fulfilled' && forumRes.value) {
+      forumRes.value.forEach((q) =>
+        dynamic.push({
+          id: `forum-${q.id}`,
+          title: q.title,
+          subtitle: `Fórum • ${q.tag}`,
+          type: 'Fórum',
+          path: '/forum',
+        })
+      )
+    }
+    if (errRes.status === 'fulfilled' && errRes.value) {
+      errRes.value.forEach((e) =>
+        dynamic.push({
+          id: `err-${e.id}`,
+          title: e.title,
+          subtitle: `Erro Conhecido • ${e.category}`,
+          type: 'Erro Conhecido',
+          path: '/knowledge',
+        })
+      )
+    }
+    setSearchItems(dynamic)
+
+    if (isAdmin) {
+      setNotifications([])
+      return
+    }
+
+    const readIds = getReadNotificationIds(user?.id)
+    const dynNotifs: NotificationItem[] = []
+
+    if (user?.mustChangePassword) {
+      const t = formatNotificationTime()
+      dynNotifs.push({
+        id: 'notif-pwd-reset',
+        title: 'Pendência: Redefinir Senha Temporária',
+        description:
+          'Você está usando a senha gerada pelo Admin. Clique aqui para definir sua própria senha pessoal.',
+        time: t.label,
+        timestamp: t.timestamp + 10_000_000,
+        variant: 'warning',
+        path: '/profile?tab=settings',
+      })
+    }
+
+    // 1. Conteúdos da Base de Conhecimento (aprovados e reprovados)
+    if (myContRes.status === 'fulfilled' && Array.isArray(myContRes.value)) {
+      myContRes.value
+        .filter((c) => c.status === 1 || c.status === 2)
+        .slice(0, 5)
+        .forEach((c) => {
+          const approved = c.status === 1
+          const t = formatNotificationTime(c.updatedAt || c.createdAt)
           dynNotifs.push({
-            id: 'notif-pwd-reset',
-            title: 'Pendência: Redefinir Senha Temporária',
+            id: `notif-my-cont-${c.id}-${c.status}`,
+            title: approved ? 'Conteúdo Aprovado (+50 NexP)' : 'Conteúdo Reprovado pelo ADM',
             description:
-              'Você está usando a senha gerada pelo Admin. Clique aqui para definir sua própria senha pessoal.',
-            time: 'urgente',
-            read: false,
-            path: '/profile?tab=settings',
+              !approved && c.rejectionReason
+                ? `"${c.title}" — Motivo: ${c.rejectionReason}`
+                : `"${c.title}" foi ${approved ? 'publicado na Base de Conhecimento' : 'reprovado pela Administração'}.`,
+            time: t.label,
+            timestamp: t.timestamp,
+            variant: approved ? 'approved' : 'rejected',
+            path: '/profile?tab=submissions',
           })
-        }
+        })
+    }
 
-        // Notificações administrativas de itens pendentes
-        if (isAdmin) {
-          const resetCount =
-            allUsersRes.status === 'fulfilled' && Array.isArray(allUsersRes.value)
-              ? allUsersRes.value.filter((u) => u.passwordResetRequested).length
-              : 0
-          if (resetCount > 0) {
-            dynNotifs.push({
-              id: 'notif-admin-pwd-resets',
-              title: `${resetCount} solicitação(ões) de reset de senha`,
-              description: 'Colaboradores solicitaram redefinição de senha no Painel de Usuários.',
-              time: 'pendente',
-              read: false,
-              path: '/admin/users',
-            })
-          }
-
-          const pendTotal =
-            (pendProcRes.status === 'fulfilled' ? pendProcRes.value.length : 0) +
-            (pendContRes.status === 'fulfilled' ? pendContRes.value.length : 0) +
-            (pendRevRes.status === 'fulfilled' ? pendRevRes.value.length : 0) +
-            (pendXpRes.status === 'fulfilled' ? pendXpRes.value.length : 0) +
-            getNexPRedemptions().filter((r) => r.status === 'Pending').length
-          if (pendTotal > 0) {
-            dynNotifs.push({
-              id: 'notif-admin-approvals',
-              title: `${pendTotal} solicitação(ões) aguardando aprovação`,
-              description: 'Há processos, revisões, conteúdos, atividades ou resgates pendentes de análise.',
-              time: 'pendente',
-              read: false,
-              path: '/admin/approvals',
-            })
-          }
-        } else {
-          // Notificações de aprovação/reprovação das submissões do colaborador
-          if (myContRes.status === 'fulfilled' && Array.isArray(myContRes.value)) {
-            myContRes.value
-              .filter((c) => c.status === 1 || c.status === 2)
-              .slice(0, 2)
-              .forEach((c) => {
-                dynNotifs.push({
-                  id: `notif-my-cont-${c.id}-${c.status}`,
-                  title: c.status === 1 ? 'Conteúdo Aprovado (+50 NexP)' : 'Conteúdo Reprovado pelo ADM',
-                  description:
-                    c.status === 2 && c.rejectionReason
-                      ? `"${c.title}" — Motivo: ${c.rejectionReason}`
-                      : `"${c.title}" foi ${c.status === 1 ? 'publicado na Base de Conhecimento' : 'reprovado'}.`,
-                  time: 'status',
-                  read: false,
-                  path: '/profile?tab=submissions',
-                })
-              })
-          }
-
-          if (myProcRes.status === 'fulfilled' && Array.isArray(myProcRes.value)) {
-            myProcRes.value
-              .filter((p) => p.rawStatus === 'Approved' || p.rawStatus === 'Rejected')
-              .slice(0, 2)
-              .forEach((p) => {
-                const approved = p.rawStatus === 'Approved'
-                dynNotifs.push({
-                  id: `notif-my-proc-${p.id}-${p.rawStatus}`,
-                  title: approved ? 'Processo Aprovado (+50 NexP)' : 'Processo Reprovado pelo ADM',
-                  description:
-                    !approved && p.rejectionReason
-                      ? `"${p.title}" — Motivo: ${p.rejectionReason}`
-                      : `"${p.title}" foi ${approved ? 'homologado na Central de Processos' : 'reprovado'}.`,
-                  time: 'status',
-                  read: false,
-                  path: '/processes',
-                })
-              })
-          }
-
-          if (myRevRes.status === 'fulfilled' && Array.isArray(myRevRes.value)) {
-            myRevRes.value
-              .filter((r) => r.status === 'Approved' || r.status === 'Rejected')
-              .slice(0, 2)
-              .forEach((r) => {
-                const approved = r.status === 'Approved'
-                dynNotifs.push({
-                  id: `notif-my-rev-${r.id}-${r.status}`,
-                  title: approved
-                    ? `Revisão Aprovada (+${r.xpAmount} NexP)`
-                    : 'Revisão de Processo Reprovada',
-                  description:
-                    !approved && r.rejectionReason
-                      ? `"${r.processTitle}" — Motivo: ${r.rejectionReason}`
-                      : `Revisão de "${r.processTitle}" ${approved ? 'aprovada pelo ADM' : 'reprovada'}.`,
-                  time: 'status',
-                  read: false,
-                  path: '/processes',
-                })
-              })
-          }
-
-          const myRedemptions = getNexPRedemptions().filter(
-            (r) =>
-              (r.userId === user?.id || r.userEmail === user?.email) &&
-              (r.status === 'Approved' || r.status === 'Rejected')
-          )
-          myRedemptions.slice(0, 1).forEach((r) => {
-            dynNotifs.push({
-              id: `notif-my-redemp-${r.id}-${r.status}`,
-              title: r.status === 'Approved' ? 'Resgate NexP Aprovado' : 'Resgate NexP Reprovado',
-              description:
-                r.status === 'Rejected' && r.rejectionReason
-                  ? `"${r.productTitle}" — Motivo: ${r.rejectionReason}`
-                  : `Seu resgate de "${r.productTitle}" foi ${r.status === 'Approved' ? 'aprovado' : 'reprovado'}.`,
-              time: 'loja',
-              read: false,
-              path: '/nexp',
-            })
-          })
-        }
-
-        if (procRes.status === 'fulfilled' && procRes.value && procRes.value.length > 0) {
-          const latestProc = procRes.value[0]
+    // 2. Processos submetidos (aprovados e reprovados)
+    if (myProcRes.status === 'fulfilled' && Array.isArray(myProcRes.value)) {
+      myProcRes.value
+        .filter((p) => p.rawStatus === 'Approved' || p.rawStatus === 'Rejected')
+        .slice(0, 5)
+        .forEach((p) => {
+          const approved = p.rawStatus === 'Approved'
+          const t = formatNotificationTime(p.createdAt)
           dynNotifs.push({
-            id: `notif-proc-${latestProc.id}`,
-            title: 'Processo Homologado',
-            description: `${latestProc.title} (${latestProc.category}) está ativo na Central de Processos.`,
-            time: 'recente',
-            read: true,
+            id: `notif-my-proc-${p.id}-${p.rawStatus}`,
+            title: approved ? 'Processo Aprovado (+50 NexP)' : 'Processo Reprovado pelo ADM',
+            description:
+              !approved && p.rejectionReason
+                ? `"${p.title}" — Motivo: ${p.rejectionReason}`
+                : `"${p.title}" foi ${approved ? 'homologado na Central de Processos' : 'reprovado pela Administração'}.`,
+            time: t.label,
+            timestamp: t.timestamp,
+            variant: approved ? 'approved' : 'rejected',
             path: '/processes',
           })
-        }
-        if (kbRes.status === 'fulfilled' && kbRes.value && kbRes.value.length > 0) {
-          const latestKb = kbRes.value[0]
+        })
+    }
+
+    // 3. Revisões de Processos (aprovadas e reprovadas)
+    if (myRevRes.status === 'fulfilled' && Array.isArray(myRevRes.value)) {
+      myRevRes.value
+        .filter((r) => r.status === 'Approved' || r.status === 'Rejected')
+        .slice(0, 5)
+        .forEach((r) => {
+          const approved = r.status === 'Approved'
+          const t = formatNotificationTime(r.createdAt)
           dynNotifs.push({
-            id: `notif-kb-${latestKb.id}`,
-            title: 'Novo Conteúdo na Base de Conhecimento',
-            description: `${latestKb.title} (${latestKb.categoryName || 'Geral'})`,
-            time: 'recente',
-            read: true,
-            path: '/knowledge',
+            id: `notif-my-rev-${r.id}-${r.status}`,
+            title: approved
+              ? `Revisão Aprovada (+${r.xpAmount} NexP)`
+              : 'Revisão de Processo Reprovada',
+            description:
+              !approved && r.rejectionReason
+                ? `"${r.processTitle}" — Motivo: ${r.rejectionReason}`
+                : `Revisão de "${r.processTitle}" ${approved ? 'aprovada pelo ADM' : 'reprovada pela Administração'}.`,
+            time: t.label,
+            timestamp: t.timestamp,
+            variant: approved ? 'approved' : 'rejected',
+            path: '/processes',
           })
-        }
-        if (errRes.status === 'fulfilled' && errRes.value && errRes.value.length > 0) {
-          const latestErr = errRes.value[0]
+        })
+    }
+
+    // 4. Pontos de Atividades / Quizzes (aprovados e reprovados)
+    if (myAttemptsRes.status === 'fulfilled' && Array.isArray(myAttemptsRes.value)) {
+      myAttemptsRes.value
+        .filter((a) => a.action === 'QUIZ_XP_APPROVED' || a.action === 'QUIZ_XP_REJECTED')
+        .slice(0, 5)
+        .forEach((a) => {
+          const approved = a.action === 'QUIZ_XP_APPROVED'
+          const t = formatNotificationTime(a.createdAt)
+          const quizTitle = a.details?.quizTitle || 'Atividade'
+          const xp = a.details?.xpEarned || 0
+          const reason = a.details?.rejectionReason
           dynNotifs.push({
-            id: `notif-err-${latestErr.id}`,
-            title: 'Erro Conhecido Registrado',
-            description: `${latestErr.title} (${latestErr.category})`,
-            time: 'alerta',
-            read: true,
-            path: '/knowledge',
-          })
-        }
-        if (forumRes.status === 'fulfilled' && forumRes.value && forumRes.value.length > 0) {
-          const latestForum = forumRes.value[0]
-          dynNotifs.push({
-            id: `notif-forum-${latestForum.id}`,
-            title: latestForum.hasBestAnswer ? 'Solução Validada no Fórum' : 'Nova Discussão no Fórum',
-            description: `${latestForum.title} (${latestForum.tag})`,
-            time: latestForum.time || 'recente',
-            read: true,
-            path: '/forum',
-          })
-        }
-        if (quizRes.status === 'fulfilled' && quizRes.value && quizRes.value.length > 0) {
-          const latestQuiz = quizRes.value[0]
-          dynNotifs.push({
-            id: `notif-quiz-${latestQuiz.id}`,
-            title: 'Atividade Disponível',
-            description: `${latestQuiz.title} — ${latestQuiz.questionsCount} questões disponíveis.`,
-            time: 'disponível',
-            read: true,
+            id: `notif-my-quiz-${a.id}-${a.action}`,
+            title: approved ? `NexPoints Aprovados (+${xp} NexP)` : 'Pontuação de Atividade Reprovada',
+            description:
+              !approved && reason
+                ? `"${quizTitle}" — Motivo: ${reason}`
+                : approved
+                ? `Seus +${xp} NexP da atividade "${quizTitle}" foram creditados.`
+                : `A pontuação da atividade "${quizTitle}" foi reprovada pelo ADM.`,
+            time: t.label,
+            timestamp: t.timestamp,
+            variant: approved ? 'approved' : 'rejected',
             path: '/training',
           })
-        }
-        if (dynNotifs.length > 0) {
-          setNotifications(dynNotifs)
-        }
-      }
+        })
+    }
+
+    // 5. Resgates NexP (aprovados e reprovados)
+    const myRedemptions = getNexPRedemptions().filter(
+      (r) =>
+        (r.userId === user?.id || r.userEmail === user?.email) &&
+        (r.status === 'Approved' || r.status === 'Rejected')
     )
+    myRedemptions.slice(0, 5).forEach((r) => {
+      const approved = r.status === 'Approved'
+      const t = formatNotificationTime(r.createdAt)
+      dynNotifs.push({
+        id: `notif-my-redemp-${r.id}-${r.status}`,
+        title: approved ? 'Resgate NexP Aprovado' : 'Resgate NexP Reprovado',
+        description:
+          !approved && r.rejectionReason
+            ? `"${r.productTitle}" — Motivo: ${r.rejectionReason}`
+            : `Seu resgate de "${r.productTitle}" foi ${approved ? 'aprovado' : 'reprovado'}.`,
+        time: t.label,
+        timestamp: t.timestamp,
+        variant: approved ? 'approved' : 'rejected',
+        path: '/nexp',
+      })
+    })
+
+    // 6. Novidades recentes nos módulos principais
+    if (procRes.status === 'fulfilled' && procRes.value && procRes.value.length > 0) {
+      const latestProc = procRes.value[0]
+      const t = formatNotificationTime(latestProc.createdAt)
+      dynNotifs.push({
+        id: `notif-proc-${latestProc.id}`,
+        title: 'Processo Homologado',
+        description: `${latestProc.title} (${latestProc.category}) está ativo na Central de Processos.`,
+        time: t.label,
+        timestamp: t.timestamp,
+        variant: 'info',
+        path: '/processes',
+      })
+    }
+    if (kbRes.status === 'fulfilled' && kbRes.value && kbRes.value.length > 0) {
+      const latestKb = kbRes.value[0]
+      const t = formatNotificationTime(latestKb.createdAt)
+      dynNotifs.push({
+        id: `notif-kb-${latestKb.id}`,
+        title: 'Novo Conteúdo na Base de Conhecimento',
+        description: `${latestKb.title} (${latestKb.categoryName || 'Geral'})`,
+        time: t.label,
+        timestamp: t.timestamp,
+        variant: 'info',
+        path: '/knowledge',
+      })
+    }
+    if (errRes.status === 'fulfilled' && errRes.value && errRes.value.length > 0) {
+      const latestErr = errRes.value[0]
+      const t = formatNotificationTime()
+      dynNotifs.push({
+        id: `notif-err-${latestErr.id}`,
+        title: 'Erro Conhecido Registrado',
+        description: `${latestErr.title} (${latestErr.category})`,
+        time: t.label,
+        timestamp: t.timestamp,
+        variant: 'warning',
+        path: '/knowledge',
+      })
+    }
+    if (forumRes.status === 'fulfilled' && forumRes.value && forumRes.value.length > 0) {
+      const latestForum = forumRes.value[0]
+      const t = formatNotificationTime()
+      dynNotifs.push({
+        id: `notif-forum-${latestForum.id}`,
+        title: latestForum.hasBestAnswer ? 'Solução Validada no Fórum' : 'Nova Discussão no Fórum',
+        description: `${latestForum.title} (${latestForum.tag})`,
+        time: t.label,
+        timestamp: t.timestamp,
+        variant: 'info',
+        path: '/forum',
+      })
+    }
+    if (quizRes.status === 'fulfilled' && quizRes.value && quizRes.value.length > 0) {
+      const latestQuiz = quizRes.value[0]
+      const t = formatNotificationTime(latestQuiz.createdAt)
+      dynNotifs.push({
+        id: `notif-quiz-${latestQuiz.id}`,
+        title: 'Atividade Disponível',
+        description: `${latestQuiz.title} — ${latestQuiz.questionsCount} questões disponíveis.`,
+        time: t.label,
+        timestamp: t.timestamp,
+        variant: 'info',
+        path: '/training',
+      })
+    }
+
+    // Filtra notificações já lidas (após lida não exibe mais!) e ordena da mais recente para a mais antiga
+    const unreadOnly = dynNotifs
+      .filter((n) => !readIds.has(n.id))
+      .sort((a, b) => b.timestamp - a.timestamp)
+
+    setNotifications((prev) => {
+      // Preserva notificações de emblema em memória ainda não lidas
+      const badgeNotifs = prev.filter((p) => p.id.startsWith('notif-badge-') && !readIds.has(p.id))
+      const merged = [...badgeNotifs, ...unreadOnly.filter((n) => !badgeNotifs.some((b) => b.id === n.id))]
+      return merged.sort((a, b) => b.timestamp - a.timestamp)
+    })
   }, [token, isAdmin, user?.id, user?.email, user?.mustChangePassword])
+
+  useEffect(() => {
+    fetchNotificationsAndSearch()
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        fetchNotificationsAndSearch()
+      }
+    }, POLLING_INTERVAL_MS)
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        fetchNotificationsAndSearch()
+      }
+    }
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key && e.key.includes('nextstep_nexp_redemptions')) {
+        fetchNotificationsAndSearch()
+      }
+    }
+
+    window.addEventListener('focus', handleVisibilityOrFocus)
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus)
+    window.addEventListener('storage', handleStorage)
+
+    return () => {
+      window.clearInterval(intervalId)
+      window.removeEventListener('focus', handleVisibilityOrFocus)
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus)
+      window.removeEventListener('storage', handleStorage)
+    }
+  }, [fetchNotificationsAndSearch])
 
   useEffect(() => {
     const handleBadgeNotif = (e: Event) => {
       const custom = e as CustomEvent<{ id?: string; badgeName?: string; badgeDescription?: string }>
       if (!custom.detail?.badgeName) return
+      const notifId = `notif-badge-${custom.detail.id || Date.now()}`
+      if (getReadNotificationIds(user?.id).has(notifId)) return
+      const t = formatNotificationTime(new Date())
       const newNotif: NotificationItem = {
-        id: `notif-badge-${custom.detail.id || Date.now()}`,
+        id: notifId,
         title: `Novo Emblema Atribuído: ${custom.detail.badgeName}`,
         description: custom.detail.badgeDescription || 'Emblema concedido automaticamente pelo Worker de Conquistas.',
-        time: 'agora mesmo',
-        read: false,
+        time: t.label,
+        timestamp: t.timestamp,
+        variant: 'approved',
         path: '/profile?tab=badges',
       }
       setNotifications((prev) => [newNotif, ...prev.filter((n) => n.id !== newNotif.id)])
     }
     window.addEventListener('nextstep:badge-notification', handleBadgeNotif)
     return () => window.removeEventListener('nextstep:badge-notification', handleBadgeNotif)
-  }, [])
+  }, [user?.id])
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -403,8 +499,17 @@ export default function Header({ onOpenPasswordReset, onOpenMobileMenu }: Header
     navigate('/login')
   }
 
+  const handleDismissNotification = (id: string) => {
+    persistReadNotificationIds(user?.id, [id])
+    setNotifications((prev) => prev.filter((item) => item.id !== id))
+  }
+
   const handleMarkAllRead = () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+    persistReadNotificationIds(
+      user?.id,
+      notifications.map((n) => n.id)
+    )
+    setNotifications([])
   }
 
   return (
@@ -509,56 +614,76 @@ export default function Header({ onOpenPasswordReset, onOpenMobileMenu }: Header
           >
             <Bell className="w-5 h-5" />
             {unreadCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full"></span>
+              <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+                {unreadCount > 9 ? '9+' : unreadCount}
+              </span>
             )}
           </button>
 
           {showNotifications && (
-            <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-16 sm:top-11 sm:w-80 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden z-50">
+            <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-16 sm:top-11 sm:w-96 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden z-50">
               <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-slate-50">
-                <span className="text-sm font-bold text-slate-900">Notificações</span>
+                <span className="text-sm font-bold text-slate-900">
+                  Notificações {unreadCount > 0 ? `(${unreadCount})` : ''}
+                </span>
                 {unreadCount > 0 && (
                   <button
                     onClick={handleMarkAllRead}
                     className="text-xs text-blue-600 hover:underline font-medium"
                   >
-                    Marcar lidas
+                    Marcar todas como lidas
                   </button>
                 )}
               </div>
               <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
-                {notifications.map((n) => (
-                  <button
-                    key={n.id}
-                    onClick={() => {
-                      setNotifications((prev) =>
-                        prev.map((item) => (item.id === n.id ? { ...item, read: true } : item))
-                      )
-                      setShowNotifications(false)
-                      if (n.id === 'notif-pwd-reset' && onOpenPasswordReset) {
-                        onOpenPasswordReset()
-                      } else {
-                        navigate(n.path)
-                      }
-                    }}
-                    className={`w-full text-left p-3.5 hover:bg-slate-50 transition-colors flex items-start gap-3 ${
-                      !n.read ? 'bg-blue-50/40' : ''
-                    }`}
-                  >
-                    <span
-                      className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
-                        !n.read ? 'bg-blue-600' : 'bg-slate-300'
-                      }`}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-bold text-slate-900 truncate">{n.title}</p>
-                        <span className="text-[10px] text-slate-400 shrink-0">{n.time}</span>
-                      </div>
-                      <p className="text-xs text-slate-600 mt-0.5 leading-snug">{n.description}</p>
-                    </div>
-                  </button>
-                ))}
+                {notifications.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-500">
+                    Nenhuma notificação pendente no momento.
+                  </div>
+                ) : (
+                  notifications.map((n) => {
+                    const dotColor =
+                      n.variant === 'rejected'
+                        ? 'bg-red-500'
+                        : n.variant === 'approved'
+                        ? 'bg-emerald-500'
+                        : n.variant === 'warning'
+                        ? 'bg-amber-500'
+                        : 'bg-blue-600'
+                    const bgTint =
+                      n.variant === 'rejected'
+                        ? 'bg-red-50/50 hover:bg-red-50'
+                        : n.variant === 'approved'
+                        ? 'bg-emerald-50/40 hover:bg-emerald-50/70'
+                        : n.variant === 'warning'
+                        ? 'bg-amber-50/50 hover:bg-amber-50'
+                        : 'bg-blue-50/30 hover:bg-slate-50'
+                    return (
+                      <button
+                        key={n.id}
+                        onClick={() => {
+                          handleDismissNotification(n.id)
+                          setShowNotifications(false)
+                          if (n.id === 'notif-pwd-reset' && onOpenPasswordReset) {
+                            onOpenPasswordReset()
+                          } else {
+                            navigate(n.path)
+                          }
+                        }}
+                        className={`w-full text-left p-3.5 transition-colors flex items-start gap-3 ${bgTint}`}
+                      >
+                        <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${dotColor}`} />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-slate-900 truncate">{n.title}</p>
+                            <span className="text-[10px] font-medium text-slate-500 shrink-0">{n.time}</span>
+                          </div>
+                          <p className="text-xs text-slate-600 mt-0.5 leading-snug">{n.description}</p>
+                        </div>
+                      </button>
+                    )
+                  })
+                )}
               </div>
             </div>
           )}

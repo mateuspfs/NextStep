@@ -264,19 +264,54 @@ public class GeminiAiService : IGeminiAiService
         string userPrompt,
         bool expectJson)
     {
-        var interactionsResult = await CallInteractionsApiAsync(interactionsPayload);
-        if (!string.IsNullOrWhiteSpace(interactionsResult))
-            return interactionsResult;
+        var baseJson = JsonSerializer.Serialize(interactionsPayload, JsonOptions);
+        var candidateModels = new[]
+        {
+            _model,
+            "gemini-3.5-flash-lite",
+            "gemini-3.7-flash",
+            "gemini-3.6-flash",
+            "gemini-flash-lite-latest"
+        }.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
-        return await CallGenerateContentFallbackAsync(systemInstruction, userPrompt, expectJson);
+        foreach (var modelName in candidateModels)
+        {
+            var payloadJson = string.Equals(modelName, _model, StringComparison.OrdinalIgnoreCase)
+                ? baseJson
+                : ReplaceModelInJson(baseJson, modelName);
+
+            var interactionsResult = await CallInteractionsApiAsync(payloadJson, modelName);
+            if (!string.IsNullOrWhiteSpace(interactionsResult))
+                return interactionsResult;
+        }
+
+        return await CallGenerateContentFallbackAsync(systemInstruction, userPrompt, expectJson, candidateModels);
+    }
+
+    private static string ReplaceModelInJson(string json, string newModel)
+    {
+        try
+        {
+            var node = System.Text.Json.Nodes.JsonNode.Parse(json)?.AsObject();
+            if (node != null)
+            {
+                node["model"] = newModel;
+                return node.ToJsonString();
+            }
+        }
+        catch
+        {
+            // ignore
+        }
+        return json;
     }
 
     private async Task<string?> CallGenerateContentFallbackAsync(
         string systemInstruction,
         string userPrompt,
-        bool expectJson)
+        bool expectJson,
+        string[] fallbackModels)
     {
-        var fallbackModels = new[] { "gemini-3.8-flash", "gemini-3.5-flash", "gemini-2.5-flash" };
         foreach (var fallbackModel in fallbackModels)
         {
             try
@@ -353,37 +388,53 @@ public class GeminiAiService : IGeminiAiService
         return null;
     }
 
-    private async Task<string?> CallInteractionsApiAsync(object payload)
+    private async Task<string?> CallInteractionsApiAsync(string payloadJson, string modelName)
     {
-        try
+        for (int attempt = 1; attempt <= 2; attempt++)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, InteractionsEndpoint);
-            request.Headers.Add("x-goog-api-key", _apiKey);
-            request.Headers.Add("Api-Revision", ApiRevisionHeader);
-            request.Content = new StringContent(
-                JsonSerializer.Serialize(payload, JsonOptions),
-                Encoding.UTF8,
-                "application/json");
-
-            using var response = await _httpClient.SendAsync(request);
-            var body = await response.Content.ReadAsStringAsync();
-
-            if (!response.IsSuccessStatusCode)
+            try
             {
+                using var request = new HttpRequestMessage(HttpMethod.Post, InteractionsEndpoint);
+                request.Headers.Add("x-goog-api-key", _apiKey);
+                request.Headers.Add("Api-Revision", ApiRevisionHeader);
+                request.Content = new StringContent(
+                    payloadJson,
+                    Encoding.UTF8,
+                    "application/json");
+
+                using var response = await _httpClient.SendAsync(request);
+                var body = await response.Content.ReadAsStringAsync();
+
+                if (response.IsSuccessStatusCode)
+                {
+                    return ExtractOutputText(body);
+                }
+
+                var statusCode = (int)response.StatusCode;
                 _logger.LogWarning(
-                    "Gemini Interactions API retornou status {StatusCode}: {Body}",
-                    (int)response.StatusCode,
+                    "Gemini Interactions API ({Model}, tentativa {Attempt}) retornou status {StatusCode}: {Body}",
+                    modelName,
+                    attempt,
+                    statusCode,
                     body.Length > 500 ? body[..500] : body);
+
+                // Retry curto apenas em indisponibilidade temporária (503/429)
+                if ((statusCode == 503 || statusCode == 429) && attempt == 1)
+                {
+                    await Task.Delay(1200);
+                    continue;
+                }
+
                 return null;
             }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Erro ao chamar Gemini Interactions API ({Model}, tentativa {Attempt}).", modelName, attempt);
+                return null;
+            }
+        }
 
-            return ExtractOutputText(body);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Erro ao chamar Gemini Interactions API ({Model}).", _model);
-            return null;
-        }
+        return null;
     }
 
     private static string? ExtractOutputText(string jsonBody)

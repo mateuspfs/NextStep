@@ -394,6 +394,7 @@ export const quizzesApi = {
     apiRequest<
       {
         id: string
+        action?: string
         createdAt: string
         details: {
           quizId: string
@@ -402,7 +403,8 @@ export const quizzesApi = {
           correctCount: number
           totalQuestions: number
           xpEarned: number
-          qaList: {
+          rejectionReason?: string
+          qaList?: {
             questionText: string
             userAnswer: string
             correctAnswer: string
