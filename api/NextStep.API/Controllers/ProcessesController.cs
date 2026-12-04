@@ -209,18 +209,22 @@ public class ProcessesController : ControllerBase
             xpEarned = 25
         });
 
-        await _context.LearningLogs.AddAsync(new LearningLog
+        var reviewLog = new LearningLog
         {
             Id = Guid.NewGuid(),
             UserId = userId,
             Action = "PROCESS_REVIEW_PENDING",
             Details = payload,
             CreatedAt = DateTime.UtcNow
-        });
+        };
+        await _context.LearningLogs.AddAsync(reviewLog);
         await _context.SaveChangesAsync();
 
         return Ok(new
         {
+            id = reviewLog.Id,
+            status = "Pending",
+            xpAmount = 25,
             message = "Revisão concluída! +25 NexPoints enviados para aprovação do Administrador.",
             processId = processIdStr,
             xpPending = 25
@@ -266,6 +270,7 @@ public class ProcessesController : ControllerBase
                 id = log.Id,
                 processId,
                 processTitle,
+                xpAmount = xpEarned,
                 xpEarned,
                 status = log.Action == "PROCESS_REVIEW_APPROVED" ? "Approved" : log.Action == "PROCESS_REVIEW_REJECTED" ? "Rejected" : "Pending",
                 rejectionReason,
@@ -311,8 +316,11 @@ public class ProcessesController : ControllerBase
                 userId = log.UserId,
                 userName = log.User?.FullName ?? "Colaborador",
                 userEmail = log.User?.Email ?? "",
+                userPhoto = log.User?.PhotoUrl,
+                userPoints = log.User?.NexPoints ?? 0,
                 processId,
                 processTitle,
+                xpAmount = xpEarned,
                 xpEarned,
                 createdAt = log.CreatedAt
             });
@@ -342,6 +350,7 @@ public class ProcessesController : ControllerBase
         }
 
         log.Action = "PROCESS_REVIEW_APPROVED";
+        log.CreatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
 
         if (xpEarned > 0)
@@ -377,6 +386,7 @@ public class ProcessesController : ControllerBase
         }
 
         log.Action = "PROCESS_REVIEW_REJECTED";
+        log.CreatedAt = DateTime.UtcNow;
         log.Details = JsonSerializer.Serialize(new
         {
             processId,

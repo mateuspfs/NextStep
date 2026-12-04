@@ -28,7 +28,7 @@ const UserContext = createContext<UserContextType | undefined>(undefined)
 
 export function UserProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
-  const { user, token, isAuthenticated } = useAuth()
+  const { user, token, isAuthenticated, updateCurrentUser } = useAuth()
   const [stats, setStats] = useState<UserStats | null>(null)
   const [rank, setRank] = useState<UserRank | null>(null)
   const [badges, setBadges] = useState<UserBadge[]>([])
@@ -41,10 +41,13 @@ export function UserProvider({ children }: { children: ReactNode }) {
     try {
       const data = await statsApi.getUserStats(user.id, token)
       setStats(data)
+      if (data && typeof data.totalXp === 'number' && user.nexPoints !== data.totalXp) {
+        updateCurrentUser({ nexPoints: data.totalXp })
+      }
     } catch (error) {
       console.error('Error fetching stats:', error)
     }
-  }, [user, token])
+  }, [user, token, updateCurrentUser])
 
   const refreshRank = useCallback(async () => {
     if (!user || !token) return
@@ -118,9 +121,24 @@ export function UserProvider({ children }: { children: ReactNode }) {
     }
 
     pollWorkerNotifications()
-    const timer = window.setInterval(pollWorkerNotifications, 25000)
-    return () => window.clearInterval(timer)
-  }, [isAuthenticated, user, token, notifyAwardedBadges])
+    const pollStatsAndBadges = async () => {
+      if (document.visibilityState !== 'visible') return
+      await Promise.allSettled([refreshStats(), pollWorkerNotifications()])
+    }
+    const timer = window.setInterval(pollStatsAndBadges, 15000)
+    const handleFocus = () => {
+      if (document.visibilityState === 'visible') {
+        refreshStats()
+      }
+    }
+    window.addEventListener('focus', handleFocus)
+    document.addEventListener('visibilitychange', handleFocus)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', handleFocus)
+      document.removeEventListener('visibilitychange', handleFocus)
+    }
+  }, [isAuthenticated, user, token, notifyAwardedBadges, refreshStats])
 
   const refreshCourses = useCallback(async () => {
     if (!user || !token) return

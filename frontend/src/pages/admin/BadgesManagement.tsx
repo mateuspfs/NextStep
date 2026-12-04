@@ -337,7 +337,11 @@ export default function BadgesManagement() {
               setSearchQuery(e.target.value)
               setPage(1)
             }}
-            placeholder="Pesquisar emblema por nome, descrição ou query SQL..."
+            placeholder={
+              isAdmin
+                ? 'Pesquisar emblema por nome, descrição ou query SQL...'
+                : 'Pesquisar emblema por nome ou descrição...'
+            }
             className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500"
           />
         </div>
@@ -449,7 +453,11 @@ export default function BadgesManagement() {
 
                 <div className="flex items-center justify-between pt-3 border-t border-slate-100 text-xs">
                   <Badge variant="info">
-                    {b.requiredPoints > 0 ? `Meta: ${b.requiredPoints} NexP` : 'Critério SQL Custom'}
+                    {b.requiredPoints > 0
+                      ? `Meta: ${b.requiredPoints} NexP`
+                      : isAdmin
+                      ? 'Critério SQL Custom'
+                      : 'Critério especial'}
                   </Badge>
                   {!isAdmin ? (
                     earned ? (
