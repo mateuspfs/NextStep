@@ -107,8 +107,9 @@ export default function Header({ onOpenPasswordReset, onOpenMobileMenu }: Header
       { id: 'p-proc', title: 'Central de Processos', subtitle: 'Fluxos operacionais e checklists', type: 'Página', path: '/processes' },
       { id: 'p-know', title: 'Base de Conhecimento', subtitle: 'Estudos de caso, artigos e erros conhecidos', type: 'Página', path: '/knowledge' },
       { id: 'p-forum', title: 'Fórum Colaborativo', subtitle: 'Dúvidas, discussões técnicas e soluções validadas', type: 'Página', path: '/forum' },
-      { id: 'p-train', title: 'Atividades', subtitle: 'Quizzes interativos e ranking', type: 'Página', path: '/training' },
-      { id: 'p-nexp', title: 'NexP & Loja de Benefícios', subtitle: 'Resgate de prêmios, ranking e emblemas', type: 'Página', path: '/nexp' },
+      { id: 'p-train', title: 'Atividades', subtitle: 'Quizzes interativos e desafios', type: 'Página', path: '/training' },
+      { id: 'p-rank', title: 'Ranking Geral', subtitle: 'Pódio corporativo e classificação por XP', type: 'Página', path: '/ranking' },
+      { id: 'p-nexp', title: 'NexP & Loja de Benefícios', subtitle: 'Resgate de prêmios e benefícios', type: 'Página', path: '/nexp' },
       { id: 'p-prof', title: 'Meu Perfil e Conquistas', subtitle: 'Evolução de carreira, XP e emblemas', type: 'Página', path: '/profile' },
     ]
     setSearchItems(baseItems)

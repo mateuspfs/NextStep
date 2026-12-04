@@ -15,6 +15,7 @@ import {
   XCircle,
   BarChart3,
   Calendar,
+  Search,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useUser } from '../contexts/UserContext'
@@ -44,6 +45,7 @@ export default function Training() {
   const [knowledgeBase, setKnowledgeBase] = useState('Política de Privacidade 2024')
   const [activityType, setActivityType] = useState('Múltipla Escolha (Quiz)')
   const [isGenerating, setIsGenerating] = useState(false)
+  const [showAiGenerator, setShowAiGenerator] = useState(false)
 
   const isAdmin = user?.role === 'Admin'
   const [kbSearchQuery, setKbSearchQuery] = useState('')
@@ -160,7 +162,7 @@ export default function Training() {
     })
   }, [token, isAdmin])
 
-  const { data: leaderboard, loading: leaderboardLoading, refetch: refetchLeaderboard } = useApi(
+  const { data: leaderboard, refetch: refetchLeaderboard } = useApi(
     () => ranksApi.getLeaderboard(token || undefined),
     [token]
   )
@@ -315,122 +317,166 @@ export default function Training() {
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
         <div>
           <p className="text-sm text-slate-500 uppercase tracking-wide mb-1">Central de Aprendizado</p>
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">Atividades e Treinamentos</h1>
-          <p className="text-sm sm:text-base text-slate-600 mt-1">Aprimore suas competências, realize quizzes interativos e ganhe pontos de experiência.</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">
+            {isAdmin ? 'Gestão de Atividades e Treinamentos' : 'Atividades e Treinamentos'}
+          </h1>
+          <p className="text-sm sm:text-base text-slate-600 mt-1">
+            {isAdmin
+              ? 'Gerencie atividades, filtre por colaboradores atribuídos e acompanhe métricas de aprovação.'
+              : 'Aprimore suas competências, realize quizzes interativos e ganhe pontos de experiência.'}
+          </p>
         </div>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setShowAiGenerator((prev) => !prev)}
+            aria-expanded={showAiGenerator}
+            title={showAiGenerator ? 'Recolher Gerador de Treinamentos com IA' : 'Abrir Gerador de Treinamentos com IA'}
+            className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition-all duration-300 shadow-sm shrink-0 ${
+              showAiGenerator
+                ? 'bg-blue-600 text-white border-blue-600 shadow-blue-200'
+                : 'bg-white text-slate-700 border-slate-200 hover:border-blue-400 hover:text-blue-600'
+            }`}
+          >
+            <Search
+              className={`w-4 h-4 transition-transform duration-300 ${
+                showAiGenerator ? 'rotate-90 scale-110' : ''
+              }`}
+            />
+            <span>{showAiGenerator ? 'Fechar Gerador IA' : 'Gerador IA'}</span>
+          </button>
+        )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left column - 2/3 width */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* AI Training Generator (Apenas Admin) */}
-          {isAdmin && (
-          <Card className="p-6">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
-                <Lightbulb className="w-5 h-5 text-blue-600" />
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-slate-900">Gerador de Treinamentos com IA</h3>
-                <p className="text-sm text-slate-500">Crie desafios e perguntas personalizadas a partir dos documentos internos.</p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-sm font-medium text-slate-700">
-                    Base de Conhecimento (10 primeiros registros)
-                  </label>
-                  {selectedKbMeta && (
-                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
-                      {selectedKbMeta.typeTag} • {selectedKbMeta.categoryTag}
-                    </span>
-                  )}
+      {/* Painel Retrátil Animado na Própria Página: Gerador de Treinamentos com IA (Apenas Admin) */}
+      {isAdmin && (
+        <div
+          className={`grid transition-all duration-300 ease-out ${
+            showAiGenerator
+              ? 'grid-rows-[1fr] opacity-100'
+              : 'grid-rows-[0fr] opacity-0 pointer-events-none -mt-6'
+          }`}
+        >
+          <div className="overflow-hidden">
+            <Card className="p-6 border-blue-200 bg-gradient-to-br from-white to-blue-50/40 shadow-sm">
+              <div className="flex items-start justify-between gap-3 mb-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center shrink-0">
+                    <Lightbulb className="w-5 h-5 text-blue-600" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-semibold text-slate-900">Gerador de Treinamentos com IA</h3>
+                    <p className="text-sm text-slate-500">Crie desafios e perguntas personalizadas a partir dos documentos internos.</p>
+                  </div>
                 </div>
-                <input
-                  type="text"
-                  value={kbSearchQuery}
-                  onChange={(e) => setKbSearchQuery(e.target.value)}
-                  placeholder="Pesquisar item da base pelo nome..."
-                  className="w-full px-3 py-1.5 mb-1.5 bg-white border border-slate-200 rounded-lg text-xs"
-                />
-                <select
-                  value={knowledgeBase}
-                  onChange={(e) => setKnowledgeBase(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:bg-white"
+                <button
+                  type="button"
+                  onClick={() => setShowAiGenerator(false)}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+                  title="Recolher"
                 >
-                  {filteredKbSources.map((kb) => (
-                    <option key={kb.id} value={kb.title}>
-                      {kb.title} ({kb.typeTag} - {kb.categoryTag})
-                    </option>
-                  ))}
-                </select>
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <div className="space-y-2">
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">Tipo de Atividade</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-sm font-medium text-slate-700">
+                      Base de Conhecimento (10 primeiros registros)
+                    </label>
+                    {selectedKbMeta && (
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
+                        {selectedKbMeta.typeTag} • {selectedKbMeta.categoryTag}
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={kbSearchQuery}
+                    onChange={(e) => setKbSearchQuery(e.target.value)}
+                    placeholder="Pesquisar item da base pelo nome..."
+                    className="w-full px-3 py-1.5 mb-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                  />
                   <select
-                    value={activityType}
-                    onChange={(e) => setActivityType(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-500 focus:bg-white"
+                    value={knowledgeBase}
+                    onChange={(e) => setKnowledgeBase(e.target.value)}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-500"
                   >
-                    <option>Múltipla Escolha (Quiz)</option>
-                    <option>Perguntas Abertas</option>
-                    <option>Arrastar e Soltar</option>
-                    <option>Preencher Lacunas</option>
-                    <option>Verdadeiro ou Falso</option>
+                    {filteredKbSources.map((kb) => (
+                      <option key={kb.id} value={kb.title}>
+                        {kb.title} ({kb.typeTag} - {kb.categoryTag})
+                      </option>
+                    ))}
                   </select>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-2">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">Nível Técnico</label>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">Tipo de Atividade</label>
                     <select
-                      value={technicalLevel}
-                      onChange={(e) => setTechnicalLevel(e.target.value as typeof technicalLevel)}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                      value={activityType}
+                      onChange={(e) => setActivityType(e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-500"
                     >
-                      <option value="Iniciante">Iniciante</option>
-                      <option value="Intermediário">Intermediário</option>
-                      <option value="Avançado">Avançado</option>
+                      <option>Múltipla Escolha (Quiz)</option>
+                      <option>Perguntas Abertas</option>
+                      <option>Arrastar e Soltar</option>
+                      <option>Preencher Lacunas</option>
+                      <option>Verdadeiro ou Falso</option>
                     </select>
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">Recompensa (XP)</label>
-                    <input
-                      type="number"
-                      min={10}
-                      value={customXp}
-                      onChange={(e) => setCustomXp(Number(e.target.value))}
-                      className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                    />
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">Nível Técnico</label>
+                      <select
+                        value={technicalLevel}
+                        onChange={(e) => setTechnicalLevel(e.target.value as typeof technicalLevel)}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                      >
+                        <option value="Iniciante">Iniciante</option>
+                        <option value="Intermediário">Intermediário</option>
+                        <option value="Avançado">Avançado</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">Recompensa (XP)</label>
+                      <input
+                        type="number"
+                        min={10}
+                        value={customXp}
+                        onChange={(e) => setCustomXp(Number(e.target.value))}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            <div className="flex flex-col sm:flex-row gap-2">
-              <Button className="flex-1" onClick={handleGenerateTraining} disabled={isGenerating}>
-                {isGenerating ? (
-                  <>
-                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
-                    Sintetizando atividade com IA...
-                  </>
-                ) : (
-                  <>
-                    <Zap className="w-4 h-4 mr-1.5" /> Gerar Atividade por IA (+{customXp} XP)
-                  </>
-                )}
-              </Button>
-              {isAdmin && (
+              <div className="flex flex-col sm:flex-row gap-2">
+                <Button className="flex-1" onClick={handleGenerateTraining} disabled={isGenerating}>
+                  {isGenerating ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
+                      Sintetizando atividade com IA...
+                    </>
+                  ) : (
+                    <>
+                      <Zap className="w-4 h-4 mr-1.5" /> Gerar Atividade por IA (+{customXp} XP)
+                    </>
+                  )}
+                </Button>
                 <Button variant="outline" onClick={() => setShowManualModal(true)}>
                   <PenTool className="w-4 h-4 mr-1.5" /> Criar Atividade Manualmente
                 </Button>
-              )}
-            </div>
+              </div>
+            </Card>
+          </div>
+        </div>
+      )}
 
-          </Card>
-          )}
+      <div className={`grid grid-cols-1 ${isAdmin ? '' : 'lg:grid-cols-3'} gap-6`}>
+        {/* Left column */}
+        <div className={`${isAdmin ? '' : 'lg:col-span-2'} space-y-6`}>
 
           {/* Available Trainings / Activities (Sorted Alphabetically + Fixed Height Scroll Container) */}
           <Card className="p-6">
@@ -685,73 +731,10 @@ export default function Training() {
           </Card>
         </div>
 
-        {/* Right column - 1/3 width */}
+        {/* Right column - Apenas Usuário Comum (Ranking agora possui página dedicada /ranking) */}
+        {!isAdmin && (
         <div className="space-y-6">
-          {/* Global Ranking (Top 20 + Pódio + Modal Ver Mais) */}
-          <Card className="p-6">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="text-lg font-semibold text-slate-900">Ranking Geral (Top 20)</h3>
-                <p className="text-xs text-slate-500">Destaque no pódio corporativo</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setRankingPage(1)
-                  setShowAllRankingModal(true)
-                }}
-                className="text-xs font-semibold text-blue-600 hover:underline"
-              >
-                Ver mais
-              </button>
-            </div>
-            {leaderboardLoading ? (
-              <div className="text-center py-4 text-slate-500">Carregando ranking...</div>
-            ) : (
-              <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
-                {leaderboard && leaderboard.length > 0 ? (
-                  leaderboard.slice(0, 20).map((entry) => (
-                    <div
-                      key={entry.userId}
-                      className={`flex items-center gap-3 p-2 rounded-lg ${
-                        entry.userId === user?.id ? 'bg-blue-50 border border-blue-200' : ''
-                      }`}
-                    >
-                      <span className={`text-sm font-bold w-6 ${entry.position === 1 ? 'text-amber-500' : entry.position === 2 ? 'text-slate-400' : entry.position === 3 ? 'text-amber-700' : 'text-slate-500'}`}>
-                        #{entry.position}
-                      </span>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-slate-900 truncate">{entry.userName}</p>
-                      </div>
-                      <span className="text-sm font-semibold text-slate-900">{entry.totalXp} XP</span>
-                    </div>
-                  ))
-                ) : (
-                  <div className="space-y-2">
-                    {[
-                      { name: 'Ana Silva', pts: 1250, pos: 1 },
-                      { name: 'Carlos Mendes', pts: 980, pos: 2 },
-                      { name: 'Rodrigo Alencar', pts: 840, pos: 3 },
-                      { name: user?.fullName || 'Você', pts: 520, pos: 4 },
-                    ].map((entry) => (
-                      <div key={entry.pos} className="flex items-center gap-3 p-2 rounded-lg hover:bg-slate-50">
-                        <span className={`text-sm font-bold w-6 ${entry.pos === 1 ? 'text-amber-500' : 'text-slate-500'}`}>
-                          #{entry.pos}
-                        </span>
-                        <div className="flex-1">
-                          <p className="text-sm font-medium text-slate-900">{entry.name}</p>
-                        </div>
-                        <span className="text-sm font-semibold text-slate-900">{entry.pts} pts</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </Card>
-
           {/* Recent Achievements (Apenas Usuário Comum — Admin não possui badges pessoais) */}
-          {!isAdmin && (
           <Card className="p-6">
             <div className="flex items-center justify-between mb-4">
               <div>
@@ -795,8 +778,8 @@ export default function Training() {
               )}
             </div>
           </Card>
-          )}
         </div>
+        )}
       </div>
 
       {/* Modal: Criar Quiz / Atividade Manualmente com Múltiplas Questões (Admin) */}

@@ -12,6 +12,7 @@ import {
   User,
   Gift,
   Award,
+  Trophy,
   TrendingUp,
   ArrowLeft,
   ChevronLeft,
@@ -33,6 +34,7 @@ const commonUserNavItems = [
   { path: '/knowledge', label: 'Base de Conhecimento', icon: 'book' },
   { path: '/forum', label: 'Fórum', icon: 'forum' },
   { path: '/training', label: 'Atividades', icon: 'cap' },
+  { path: '/ranking', label: 'Ranking Geral', icon: 'trophy' },
   { path: '/nexp', label: 'NexP & Benefícios', icon: 'gift' },
   { path: '/badges', label: 'Emblemas', icon: 'award' },
   { path: '/profile', label: 'Meu Perfil', icon: 'user' },
@@ -44,6 +46,7 @@ const adminMainNavItems = [
   { path: '/knowledge', label: 'Base de Conhecimento', icon: 'book' },
   { path: '/forum', label: 'Fórum', icon: 'forum' },
   { path: '/training', label: 'Gestão de Atividades', icon: 'cap' },
+  { path: '/ranking', label: 'Ranking Geral', icon: 'trophy' },
 ]
 
 const adminNavItems = [
@@ -69,6 +72,7 @@ function Icon({ name }: { name: string }) {
     user: <User className="w-5 h-5" />,
     gift: <Gift className="w-5 h-5" />,
     award: <Award className="w-5 h-5" />,
+    trophy: <Trophy className="w-5 h-5" />,
   }
   return icons[name] || null
 }

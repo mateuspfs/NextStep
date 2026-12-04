@@ -12,7 +12,6 @@ import {
   ChevronRight,
   Pencil,
   Trash2,
-  Crown,
   Clock,
   XCircle,
   X,
@@ -20,7 +19,6 @@ import {
   Gift,
   Settings,
   Zap,
-  Medal,
   Tag,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
@@ -37,7 +35,6 @@ import {
   saveNexPRedemptions,
 } from '../utils/nexpStore'
 import { showToast, showConfirm } from '../utils/toast'
-import { BadgeVisual } from './admin/BadgesManagement'
 import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
 import Badge from '../components/ui/Badge'
@@ -45,7 +42,7 @@ import ImageUploadField from '../components/ui/ImageUploadField'
 
 export default function NexP() {
   const { user, token } = useAuth()
-  const { stats, badges: userBadges, refreshBadges, showBadgeModal } = useUser()
+  const { stats, badges: userBadges, refreshBadges } = useUser()
   const location = useLocation()
   const navigate = useNavigate()
   const isAdmin = user?.role === 'Admin'
@@ -734,75 +731,6 @@ WHERE u."Role" = 0
         </div>
       )}
 
-      {/* Emblemas Cadastrados / Conquistas Recentes */}
-      <div className="grid grid-cols-1 gap-6">
-        <Card className="p-6 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                  <Award className="w-5 h-5 text-amber-500" />
-                  <span>{isAdmin ? 'Catálogo de Emblemas' : 'Conquistas Recentes'}</span>
-                </h2>
-                <p className="text-xs text-slate-500">
-                  {isAdmin ? 'Gerencie os emblemas e regras de pontuação' : '5 emblemas em destaque na plataforma'}
-                </p>
-              </div>
-              <button
-                onClick={() => navigate(isAdmin ? '/admin/badges' : '/badges')}
-                className="text-xs font-semibold text-blue-600 hover:underline"
-              >
-                {isAdmin ? 'Gerenciar Todos' : 'Ver Todos'}
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              {(allBadges.length > 0 ? allBadges.slice(0, 5) : []).map((b) => {
-                const isUnlocked = !isAdmin && earnedBadgeIds.has(b.id)
-                const userBadge = userBadges.find((ub) => ub.badgeId === b.id)
-                return (
-                  <div
-                    key={b.id}
-                    onClick={() => {
-                      if (!isAdmin && isUnlocked && userBadge) {
-                        showBadgeModal(userBadge)
-                      } else {
-                        navigate(isAdmin ? '/admin/badges' : '/badges')
-                      }
-                    }}
-                    className={`p-3 rounded-xl border flex items-center gap-3 cursor-pointer transition-all ${
-                      isUnlocked
-                        ? 'bg-amber-50/50 border-amber-200 hover:shadow-sm'
-                        : 'bg-slate-50 border-slate-200 hover:bg-white'
-                    }`}
-                  >
-                    <BadgeVisual badge={b} unlocked={isAdmin || isUnlocked} size="sm" />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-1">
-                        <h4 className="text-xs font-bold text-slate-900 truncate">{b.name}</h4>
-                        <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full shrink-0">
-                          {b.requiredPoints > 0 ? `${b.requiredPoints} NexP` : 'Missão'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 truncate">{b.description}</p>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-
-          <Button
-            variant="outline"
-            className="w-full mt-4"
-            onClick={() => navigate(isAdmin ? '/admin/badges' : '/badges')}
-          >
-            <Trophy className="w-4 h-4 mr-1.5" />{' '}
-            {isAdmin ? 'Abrir Página de Gestão de Emblemas' : 'Ver Todos os Emblemas e Como Ganhar'}
-          </Button>
-        </Card>
-      </div>
-
       {/* NexP Benefits Store (5 items with lateral arrows) */}
       <Card className="p-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
@@ -969,73 +897,6 @@ WHERE u."Role" = 0
               )
             })}
           </div>
-        </div>
-      </Card>
-
-      {/* Leaderboard Table */}
-      <Card className="p-6">
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-              <Crown className="w-5 h-5 text-amber-500" />
-              <span>Quadro de Leaderboard Corporativo</span>
-            </h2>
-            <p className="text-xs text-slate-500">Top 20 colaboradores com maior pontuação de NexPoints</p>
-          </div>
-          {!isAdmin && <Badge variant="info">Seu Saldo: {currentPoints} NexP</Badge>}
-        </div>
-
-        {/* Podium Top 3 */}
-        {leaderboard.length >= 3 && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-            {leaderboard.slice(0, 3).map((entry, idx) => {
-              const labels = ['1º Lugar', '2º Lugar', '3º Lugar']
-              const medalColors = ['text-amber-500', 'text-slate-400', 'text-orange-600']
-              const borders = [
-                'border-amber-300 bg-gradient-to-b from-amber-50 to-white',
-                'border-slate-300 bg-gradient-to-b from-slate-50 to-white',
-                'border-orange-300 bg-gradient-to-b from-orange-50/60 to-white',
-              ]
-              return (
-                <div key={entry.userId} className={`p-4 rounded-xl border ${borders[idx]} text-center shadow-sm`}>
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700 inline-flex items-center gap-1.5">
-                    <Medal className={`w-4 h-4 ${medalColors[idx]}`} /> {labels[idx]}
-                  </span>
-                  <div className="w-12 h-12 rounded-full bg-blue-600 text-white font-bold flex items-center justify-center mx-auto my-2 text-lg">
-                    {entry.userName.charAt(0)}
-                  </div>
-                  <h4 className="font-bold text-slate-900 text-sm">{entry.userName}</h4>
-                  <p className="text-base font-extrabold text-blue-600 mt-1">{entry.totalXp} XP</p>
-                </div>
-              )
-            })}
-          </div>
-        )}
-
-        <div className="overflow-x-auto max-h-80 overflow-y-auto border border-slate-200 rounded-xl">
-          <table className="w-full text-left border-collapse">
-            <thead className="bg-slate-50 sticky top-0 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase">
-              <tr>
-                <th className="py-3 px-4">Posição</th>
-                <th className="py-3 px-4">Colaborador</th>
-                <th className="py-3 px-4 text-right">XP / NexPoints</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 text-sm">
-              {leaderboard.slice(0, 20).map((entry, index) => (
-                <tr
-                  key={entry.userId}
-                  className={!isAdmin && entry.userId === user?.id ? 'bg-blue-50/70 font-semibold' : 'hover:bg-slate-50'}
-                >
-                  <td className="py-2.5 px-4 font-bold text-slate-700">#{entry.position || index + 1}</td>
-                  <td className="py-2.5 px-4 text-slate-900">
-                    {entry.userName} {!isAdmin && entry.userId === user?.id && <Badge variant="info">Você</Badge>}
-                  </td>
-                  <td className="py-2.5 px-4 text-right font-bold text-blue-600">{entry.totalXp} XP</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
       </Card>
 
