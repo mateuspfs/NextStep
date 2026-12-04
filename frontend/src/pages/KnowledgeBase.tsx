@@ -7,6 +7,7 @@ import {
   ThumbsDown,
   AlertTriangle,
   Trash2,
+  Pencil,
   X,
   FileText,
   BarChart3,
@@ -16,9 +17,10 @@ import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
 import DescriptionField from '../components/ui/DescriptionField'
 import DescriptionRenderer from '../components/ui/DescriptionRenderer'
+import ImageUploadField from '../components/ui/ImageUploadField'
 import ImageFullscreenModal from '../components/ui/ImageFullscreenModal'
 import { useAuth } from '../contexts/AuthContext'
-import { forumApi, caseStudiesApi, categoriesApi, resolveMediaUrl } from '../services/api'
+import { forumApi, caseStudiesApi, categoriesApi, resolveMediaUrl, Category } from '../services/api'
 import { getItemVote, toggleItemVote } from '../utils/nexpStore'
 import { showToast, showConfirm } from '../utils/toast'
 
@@ -31,8 +33,11 @@ export interface CaseStudy {
   author: string
   date: string
   category: string
+  categoryId?: string
   type?: 'Estudo de Caso' | 'Artigo' | 'Erro Comum'
+  rawType?: number
   image: string
+  rawImageUrl?: string
 }
 
 export interface ForumComment {
@@ -182,6 +187,7 @@ export default function KnowledgeBase() {
   // State for Known Errors and Case Studies (persisted in DB via API)
   const [commonErrors, setCommonErrors] = useState<CommonErrorItem[]>(initialCommonErrors)
   const [caseStudiesList, setCaseStudiesList] = useState<CaseStudy[]>(initialCaseStudies)
+  const [apiCategories, setApiCategories] = useState<Category[]>([])
   const [coverFullscreenUrl, setCoverFullscreenUrl] = useState<string | null>(null)
   const [errorCategories, setErrorCategories] = useState<string[]>([
     'Tecnologia & DevOps',
@@ -217,10 +223,17 @@ export default function KnowledgeBase() {
             year: 'numeric',
           }),
           category: c.categoryName || 'Tecnologia & DevOps',
+          categoryId: c.categoryId,
           type: c.type === 1 ? 'Artigo' : c.type === 2 ? 'Erro Comum' : 'Estudo de Caso',
+          rawType: c.type ?? 0,
           image: resolveMediaUrl(c.imageUrl) || 'https://images.unsplash.com/photo-1552664730-d307ca884978?w=400&h=200&fit=crop',
+          rawImageUrl: c.imageUrl || '',
         }))
         setCaseStudiesList(mappedCases)
+      }
+
+      if (catsRes && catsRes.length > 0) {
+        setApiCategories(catsRes)
       }
 
       const apiCatNames = (catsRes || []).map((c) => c.name).filter(Boolean)
@@ -263,7 +276,8 @@ export default function KnowledgeBase() {
   const [errorCategoryFilter, setErrorCategoryFilter] = useState('Todas')
   const [errorSearch, setErrorSearch] = useState('')
 
-  // New Error Form
+  // New / Edit Error Form
+  const [editingError, setEditingError] = useState<CommonErrorItem | null>(null)
   const [newErrorTitle, setNewErrorTitle] = useState('')
   const [newErrorDesc, setNewErrorDesc] = useState('')
   const [newErrorType, setNewErrorType] = useState<'error' | 'warning'>('error')
@@ -271,7 +285,100 @@ export default function KnowledgeBase() {
   const [newErrorSolution, setNewErrorSolution] = useState('')
   const [isSubmittingError, setIsSubmittingError] = useState(false)
 
+  // Edit Case Study / Article Modal
+  const [editingCaseStudy, setEditingCaseStudy] = useState<CaseStudy | null>(null)
+  const [editCaseTitle, setEditCaseTitle] = useState('')
+  const [editCaseSubtitle, setEditCaseSubtitle] = useState('')
+  const [editCaseCategoryId, setEditCaseCategoryId] = useState('')
+  const [editCaseType, setEditCaseType] = useState<number>(0)
+  const [editCaseImageUrl, setEditCaseImageUrl] = useState('')
+  const [editCaseContent, setEditCaseContent] = useState('')
+  const [isSavingCaseEdit, setIsSavingCaseEdit] = useState(false)
+
+  const handleOpenEditError = (err: CommonErrorItem) => {
+    setEditingError(err)
+    setNewErrorTitle(err.title)
+    setNewErrorDesc(err.description)
+    setNewErrorType(err.type)
+    setNewErrorCat(err.category || 'Tecnologia & DevOps')
+    setNewErrorSolution(err.solution)
+    setSelectedError(null)
+    setShowNewErrorModal(true)
+  }
+
+  const handleOpenEditCaseStudy = (study: CaseStudy) => {
+    setEditingCaseStudy(study)
+    setEditCaseTitle(study.title)
+    setEditCaseSubtitle(study.subtitle || '')
+    setEditCaseCategoryId(
+      study.categoryId ||
+        apiCategories.find((c) => c.name === study.category)?.id ||
+        apiCategories[0]?.id ||
+        ''
+    )
+    setEditCaseType(
+      study.rawType !== undefined
+        ? study.rawType
+        : study.type === 'Artigo'
+        ? 1
+        : study.type === 'Erro Comum'
+        ? 2
+        : 0
+    )
+    setEditCaseImageUrl(study.rawImageUrl || '')
+    setEditCaseContent(study.fullContent || study.description)
+    setSelectedCaseStudy(null)
+  }
+
+  const handleSaveCaseStudy = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editingCaseStudy || isSavingCaseEdit || !editCaseTitle.trim() || !editCaseContent.trim()) return
+    setIsSavingCaseEdit(true)
+    try {
+      await caseStudiesApi.update(
+        String(editingCaseStudy.id),
+        {
+          title: editCaseTitle.trim(),
+          subtitle: editCaseSubtitle.trim(),
+          content: editCaseContent.trim(),
+          categoryId: editCaseCategoryId || undefined,
+          type: editCaseType,
+          imageUrl: editCaseImageUrl.trim(),
+        },
+        token || undefined
+      )
+      setEditingCaseStudy(null)
+      await fetchKnowledgeData()
+      showToast('Conteúdo atualizado com sucesso!', { type: 'success', subtitle: editCaseTitle.trim() })
+    } catch {
+      // toast exibido pelo apiRequest
+    } finally {
+      setIsSavingCaseEdit(false)
+    }
+  }
+
+  const handleDeleteCaseStudy = async (study: CaseStudy) => {
+    if (!isAdmin) return
+    const ok = await showConfirm({
+      title: 'Excluir Conteúdo?',
+      message: `Tem certeza que deseja excluir permanentemente "${study.title}" da Base de Conhecimento?`,
+      confirmText: 'Sim, Excluir',
+      cancelText: 'Cancelar',
+      variant: 'danger',
+    })
+    if (!ok) return
+    try {
+      await caseStudiesApi.delete(String(study.id), token || undefined)
+      setCaseStudiesList((prev) => prev.filter((c) => String(c.id) !== String(study.id)))
+      setSelectedCaseStudy(null)
+      showToast('Conteúdo excluído com sucesso!', { type: 'info', subtitle: study.title })
+    } catch {
+      // toast exibido pelo apiRequest
+    }
+  }
+
   const handleDeleteKnownError = async (errorId: string | number) => {
+    if (!isAdmin) return
     const ok = await showConfirm({
       title: 'Excluir Erro Conhecido?',
       message: 'Tem certeza que deseja remover este erro conhecido do catálogo?',
@@ -292,39 +399,62 @@ export default function KnowledgeBase() {
     showToast('Erro conhecido excluído', { type: 'info' })
   }
 
-  // Add new known error directly (persisted in DB)
+  // Add or update known error (persisted in DB)
   const handleCreateError = async (e: React.FormEvent) => {
     e.preventDefault()
     if (isSubmittingError || !newErrorTitle.trim() || !newErrorDesc.trim() || !newErrorSolution.trim()) return
 
     setIsSubmittingError(true)
     try {
-      const createdError = await forumApi.createKnownError(
-        {
-          title: newErrorTitle.trim(),
-          description: newErrorDesc.trim(),
-          type: newErrorType,
-          category: newErrorCat,
-          solution: newErrorSolution.trim(),
-          source: 'Sistema',
-          stepsToFix: [
-            'Identificar a ocorrência e isolar a causa primária.',
-            newErrorSolution.trim(),
-            'Validar a estabilidade do serviço após aplicação.',
-          ],
-        },
-        token || undefined
-      )
+      if (editingError) {
+        const updatedError = await forumApi.updateKnownError(
+          editingError.id,
+          {
+            title: newErrorTitle.trim(),
+            description: newErrorDesc.trim(),
+            type: newErrorType,
+            category: newErrorCat,
+            solution: newErrorSolution.trim(),
+          },
+          token || undefined
+        )
+        setCommonErrors((prev) =>
+          prev.map((item) => (String(item.id) === String(editingError.id) ? updatedError : item))
+        )
+        setEditingError(null)
+        setShowNewErrorModal(false)
+        setNewErrorTitle('')
+        setNewErrorDesc('')
+        setNewErrorSolution('')
+        showToast('Erro conhecido atualizado com sucesso!', { type: 'success', subtitle: updatedError.title })
+      } else {
+        const createdError = await forumApi.createKnownError(
+          {
+            title: newErrorTitle.trim(),
+            description: newErrorDesc.trim(),
+            type: newErrorType,
+            category: newErrorCat,
+            solution: newErrorSolution.trim(),
+            source: 'Sistema',
+            stepsToFix: [
+              'Identificar a ocorrência e isolar a causa primária.',
+              newErrorSolution.trim(),
+              'Validar a estabilidade do serviço após aplicação.',
+            ],
+          },
+          token || undefined
+        )
 
-      setCommonErrors((prev) => [createdError, ...prev])
-      setShowNewErrorModal(false)
-      setNewErrorTitle('')
-      setNewErrorDesc('')
-      setNewErrorSolution('')
-      showToast('Erro conhecido cadastrado com sucesso!', { type: 'success', subtitle: createdError.title })
+        setCommonErrors((prev) => [createdError, ...prev])
+        setShowNewErrorModal(false)
+        setNewErrorTitle('')
+        setNewErrorDesc('')
+        setNewErrorSolution('')
+        showToast('Erro conhecido cadastrado com sucesso!', { type: 'success', subtitle: createdError.title })
+      }
     } catch (err) {
-      console.error('Erro ao criar erro conhecido no banco de dados:', err)
-      showToast('Erro ao cadastrar erro conhecido.', { type: 'error' })
+      console.error('Erro ao salvar erro conhecido no banco de dados:', err)
+      showToast('Erro ao salvar erro conhecido.', { type: 'error' })
     } finally {
       setIsSubmittingError(false)
     }
@@ -585,7 +715,13 @@ export default function KnowledgeBase() {
                   </button>
                 )}
                 <button
-                  onClick={() => setShowNewErrorModal(true)}
+                  onClick={() => {
+                    setEditingError(null)
+                    setNewErrorTitle('')
+                    setNewErrorDesc('')
+                    setNewErrorSolution('')
+                    setShowNewErrorModal(true)
+                  }}
                   className="text-xs text-blue-600 hover:underline font-semibold"
                 >
                   + Novo Erro
@@ -763,11 +899,21 @@ export default function KnowledgeBase() {
                   </button>
                 )}
                 <button
-                  onClick={() => handleDeleteKnownError(selectedError.id)}
-                  className="text-xs text-red-600 hover:underline font-semibold inline-flex items-center gap-1"
+                  type="button"
+                  onClick={() => handleOpenEditError(selectedError)}
+                  className="text-xs text-blue-600 hover:underline font-semibold inline-flex items-center gap-1"
                 >
-                  <Trash2 className="w-3.5 h-3.5" /> Excluir Erro
+                  <Pencil className="w-3.5 h-3.5" /> Editar Erro
                 </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteKnownError(selectedError.id)}
+                    className="text-xs text-red-600 hover:underline font-semibold inline-flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Excluir Erro
+                  </button>
+                )}
               </div>
               <Button onClick={() => setSelectedError(null)}>Fechar</Button>
             </div>
@@ -802,6 +948,10 @@ export default function KnowledgeBase() {
                 />
                 <Button size="sm" onClick={() => {
                   setShowAllErrorsModal(false)
+                  setEditingError(null)
+                  setNewErrorTitle('')
+                  setNewErrorDesc('')
+                  setNewErrorSolution('')
                   setShowNewErrorModal(true)
                 }}>
                   + Novo Erro
@@ -848,8 +998,17 @@ export default function KnowledgeBase() {
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-xl font-bold text-slate-900">Cadastrar Erro Conhecido</h3>
-              <button onClick={() => setShowNewErrorModal(false)} className="text-slate-400 hover:text-slate-600">
+              <h3 className="text-xl font-bold text-slate-900">
+                {editingError ? 'Editar Erro Conhecido' : 'Cadastrar Erro Conhecido'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingError(null)
+                  setShowNewErrorModal(false)
+                }}
+                className="text-slate-400 hover:text-slate-600"
+              >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
@@ -925,11 +1084,22 @@ export default function KnowledgeBase() {
               />
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                <Button type="button" variant="outline" onClick={() => setShowNewErrorModal(false)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setEditingError(null)
+                    setShowNewErrorModal(false)
+                  }}
+                >
                   Cancelar
                 </Button>
                 <Button type="submit" disabled={isSubmittingError}>
-                  {isSubmittingError ? 'Cadastrando...' : 'Cadastrar no Catálogo'}
+                  {isSubmittingError
+                    ? 'Salvando...'
+                    : editingError
+                    ? 'Salvar Alterações'
+                    : 'Cadastrar no Catálogo'}
                 </Button>
               </div>
             </form>
@@ -975,9 +1145,123 @@ export default function KnowledgeBase() {
               </div>
             </div>
 
-            <div className="p-4 border-t border-slate-100 flex justify-end">
+            <div className="p-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleOpenEditCaseStudy(selectedCaseStudy)}
+                  className="px-3 py-1.5 text-xs font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors flex items-center gap-1.5"
+                >
+                  <Pencil className="w-3.5 h-3.5" /> Editar Conteúdo
+                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteCaseStudy(selectedCaseStudy)}
+                    className="px-3 py-1.5 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors flex items-center gap-1.5"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Excluir
+                  </button>
+                )}
+              </div>
               <Button onClick={() => setSelectedCaseStudy(null)}>Fechar Leitura</Button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: Editar Estudo de Caso / Artigo / Erro Comum */}
+      {editingCaseStudy && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-xl font-bold text-slate-900">Editar Conteúdo da Base</h3>
+              <button
+                type="button"
+                onClick={() => setEditingCaseStudy(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCaseStudy} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Título *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editCaseTitle}
+                    onChange={(e) => setEditCaseTitle(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Subtítulo / Objetivo</label>
+                  <input
+                    type="text"
+                    value={editCaseSubtitle}
+                    onChange={(e) => setEditCaseSubtitle(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Tipo de Publicação</label>
+                  <select
+                    value={editCaseType}
+                    onChange={(e) => setEditCaseType(Number(e.target.value))}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white"
+                  >
+                    <option value={0}>Estudo de Caso</option>
+                    <option value={1}>Artigo Técnico</option>
+                    <option value={2}>Erro Comum</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Categoria</label>
+                  <select
+                    value={editCaseCategoryId}
+                    onChange={(e) => setEditCaseCategoryId(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white"
+                  >
+                    {apiCategories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <ImageUploadField
+                label="Imagem de Capa (opcional)"
+                value={editCaseImageUrl}
+                onChange={setEditCaseImageUrl}
+                uploadLabel="Alterar Capa"
+                emptyText="Nenhuma imagem de capa"
+                shape="banner"
+              />
+
+              <DescriptionField
+                label="Conteúdo e Detalhamento Técnico"
+                required
+                value={editCaseContent}
+                onChange={setEditCaseContent}
+              />
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <Button type="button" variant="outline" onClick={() => setEditingCaseStudy(null)}>
+                  Cancelar
+                </Button>
+                <Button type="submit" disabled={isSavingCaseEdit}>
+                  {isSavingCaseEdit ? 'Salvando...' : 'Salvar Alterações'}
+                </Button>
+              </div>
+            </form>
           </div>
         </div>
       )}

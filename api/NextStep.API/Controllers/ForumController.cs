@@ -372,8 +372,39 @@ public class ForumController : ControllerBase
         return Ok(MapQuestion(question, userId));
     }
 
+    [HttpPut("known-errors/{id:guid}")]
+    [Authorize]
+    public async Task<IActionResult> UpdateKnownError(Guid id, [FromBody] CreateKnownErrorRequest request)
+    {
+        var err = await _context.KnownErrors.FindAsync(id);
+        if (err == null) return NotFound();
+
+        if (string.IsNullOrWhiteSpace(request.Title) ||
+            string.IsNullOrWhiteSpace(request.Description) ||
+            string.IsNullOrWhiteSpace(request.Solution))
+        {
+            return BadRequest(new { message = "Título, descrição e solução são obrigatórios." });
+        }
+
+        var type = request.Type == "warning" ? "warning" : "error";
+        err.Title = request.Title.Trim();
+        err.Description = request.Description.Trim();
+        err.Type = type;
+        err.Severity = type == "error" ? "Crítico" : "Aviso";
+        err.Category = string.IsNullOrWhiteSpace(request.Category) ? err.Category : request.Category.Trim();
+        err.Solution = request.Solution.Trim();
+
+        if (request.StepsToFix != null && request.StepsToFix.Any())
+        {
+            err.StepsToFixJson = JsonSerializer.Serialize(request.StepsToFix);
+        }
+
+        await _context.SaveChangesAsync();
+        return Ok(MapKnownError(err));
+    }
+
     [HttpDelete("known-errors/{id:guid}")]
-    [AllowAnonymous]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> DeleteKnownError(Guid id)
     {
         var err = await _context.KnownErrors.FindAsync(id);

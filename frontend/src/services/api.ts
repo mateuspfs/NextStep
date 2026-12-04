@@ -654,8 +654,10 @@ export const caseStudiesApi = {
       body: { reason: reason || '' },
       token,
     }),
+  update: (id: string, data: Partial<SubmitCaseStudyData>, token?: string) =>
+    apiRequest<Content>(`/casestudies/${id}`, { method: 'PUT', body: data, token }),
   delete: (id: string, token?: string) =>
-    apiRequest(`/casestudies/${id}/`, { method: 'DELETE', token }),
+    apiRequest(`/casestudies/${id}`, { method: 'DELETE', token }),
 }
 
 // Forum & Known Errors
@@ -750,6 +752,18 @@ export const forumApi = {
     },
     token?: string
   ) => apiRequest<KnownErrorDto>('/forum/known-errors', { method: 'POST', body: data, token }),
+  updateKnownError: (
+    id: string | number,
+    data: {
+      title: string
+      description: string
+      type: 'error' | 'warning'
+      category: string
+      solution: string
+      stepsToFix?: string[]
+    },
+    token?: string
+  ) => apiRequest<KnownErrorDto>(`/forum/known-errors/${id}`, { method: 'PUT', body: data, token }),
   deleteKnownError: (id: string | number, token?: string) =>
     apiRequest(`/forum/known-errors/${id}`, { method: 'DELETE', token }),
 }

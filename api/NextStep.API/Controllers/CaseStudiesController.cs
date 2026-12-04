@@ -117,19 +117,52 @@ public class CaseStudiesController : ControllerBase
         return Ok(contents);
     }
 
-    [HttpDelete("{id:guid}")]
-    public async Task<IActionResult> Delete(Guid id)
+    [HttpPut("{id:guid}")]
+    [Authorize]
+    public async Task<ActionResult<ContentDto>> Update(Guid id, [FromBody] UpdateCaseStudyRequest request)
     {
-        var userId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-        var isAdmin = User.IsInRole("Admin");
-
         var content = await _contentRepository.GetByIdAsync(id);
         if (content == null) return NotFound();
 
-        if (!isAdmin && (!Guid.TryParse(userId, out var parsedId) || content.AuthorId != parsedId))
+        if (!string.IsNullOrWhiteSpace(request.Title)) content.Title = request.Title.Trim();
+        if (request.Subtitle != null) content.Subtitle = request.Subtitle.Trim();
+        if (!string.IsNullOrWhiteSpace(request.Content)) content.Description = request.Content.Trim();
+        if (request.CategoryId.HasValue && request.CategoryId.Value != Guid.Empty)
+            content.CategoryId = request.CategoryId.Value;
+        if (request.Type.HasValue)
+            content.Type = (ContentType)request.Type.Value;
+        if (request.ImageUrl != null)
+            content.ImageUrl = string.IsNullOrWhiteSpace(request.ImageUrl) ? null : request.ImageUrl.Trim();
+
+        content.UpdatedAt = DateTime.UtcNow;
+        await _contentRepository.UpdateAsync(content);
+
+        var refreshed = await _contentRepository.GetByIdAsync(id) ?? content;
+        return Ok(new ContentDto
         {
-            return Forbid();
-        }
+            Id = refreshed.Id,
+            Title = refreshed.Title,
+            Subtitle = refreshed.Subtitle,
+            Description = refreshed.Description,
+            Type = refreshed.Type,
+            CategoryId = refreshed.CategoryId,
+            CategoryName = refreshed.Category?.Name ?? "Geral",
+            AuthorId = refreshed.AuthorId,
+            AuthorName = refreshed.Author?.FullName ?? "Colaborador",
+            ImageUrl = refreshed.ImageUrl,
+            Status = refreshed.Status,
+            RejectionReason = refreshed.RejectionReason,
+            CreatedAt = refreshed.CreatedAt,
+            UpdatedAt = refreshed.UpdatedAt
+        });
+    }
+
+    [HttpDelete("{id:guid}")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> Delete(Guid id)
+    {
+        var content = await _contentRepository.GetByIdAsync(id);
+        if (content == null) return NotFound();
 
         await _contentRepository.DeleteAsync(content);
         return NoContent();
@@ -157,4 +190,14 @@ public class CaseStudiesController : ControllerBase
 public class RejectCaseStudyRequest
 {
     public string? Reason { get; set; }
+}
+
+public class UpdateCaseStudyRequest
+{
+    public string Title { get; set; } = string.Empty;
+    public string? Subtitle { get; set; }
+    public string Content { get; set; } = string.Empty;
+    public Guid? CategoryId { get; set; }
+    public int? Type { get; set; }
+    public string? ImageUrl { get; set; }
 }
