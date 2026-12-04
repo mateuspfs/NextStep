@@ -158,16 +158,12 @@ public class NotificationsController : ControllerBase
         }
 
         // 4. Revisões de Processos e Pontuações de Atividades (aprovadas e reprovadas)
-        var reviewAndQuizActions = new[]
-        {
-            "PROCESS_REVIEW_APPROVED",
-            "PROCESS_REVIEW_REJECTED",
-            "QUIZ_XP_APPROVED",
-            "QUIZ_XP_REJECTED"
-        };
-
         var userLogs = await _context.LearningLogs.AsNoTracking()
-            .Where(l => l.UserId == userId && reviewAndQuizActions.Contains(l.Action))
+            .Where(l => l.UserId == userId &&
+                        (l.Action == "PROCESS_REVIEW_APPROVED" ||
+                         l.Action == "PROCESS_REVIEW_REJECTED" ||
+                         l.Action == "QUIZ_XP_APPROVED" ||
+                         l.Action == "QUIZ_XP_REJECTED"))
             .OrderByDescending(l => l.CreatedAt)
             .Take(12)
             .ToListAsync();
@@ -256,6 +252,7 @@ public class NotificationsController : ControllerBase
 
         // 6. Novidades recentes nos módulos principais
         var latestProcess = await _context.Processes.AsNoTracking()
+            .Include(p => p.Category)
             .Where(p => p.Status == ProcessStatus.Approved)
             .OrderByDescending(p => p.CreatedAt)
             .FirstOrDefaultAsync();
@@ -266,7 +263,7 @@ public class NotificationsController : ControllerBase
             {
                 Id = id,
                 Title = "Processo Homologado",
-                Description = $"{latestProcess.Title} ({latestProcess.Category}) está ativo na Central de Processos.",
+                Description = $"{latestProcess.Title} ({latestProcess.Category?.Name ?? "Processos"}) está ativo na Central de Processos.",
                 Path = "/processes",
                 Variant = "info",
                 IsRead = readIds.Contains(id),

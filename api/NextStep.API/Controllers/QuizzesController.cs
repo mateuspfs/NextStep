@@ -649,9 +649,12 @@ public class QuizzesController : ControllerBase
     [Authorize]
     public async Task<IActionResult> GetUserAttempts(Guid userId)
     {
-        var validActions = new[] { "QUIZ_ATTEMPT", "QUIZ_XP_PENDING", "QUIZ_XP_APPROVED", "QUIZ_XP_REJECTED" };
         var logs = await _context.LearningLogs
-            .Where(l => l.UserId == userId && validActions.Contains(l.Action))
+            .Where(l => l.UserId == userId &&
+                        (l.Action == "QUIZ_ATTEMPT" ||
+                         l.Action == "QUIZ_XP_PENDING" ||
+                         l.Action == "QUIZ_XP_APPROVED" ||
+                         l.Action == "QUIZ_XP_REJECTED"))
             .OrderByDescending(l => l.CreatedAt)
             .Take(25)
             .ToListAsync();
