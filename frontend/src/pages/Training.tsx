@@ -13,6 +13,8 @@ import {
   Trash2,
   CheckCircle2,
   XCircle,
+  BarChart3,
+  Calendar,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useUser } from '../contexts/UserContext'
@@ -23,7 +25,9 @@ import {
   processesApi,
   caseStudiesApi,
   usersApi,
+  formatBrazilDateTime,
   QuizDto,
+  QuizMetricsDto,
   QuizSubmissionResult,
   Badge as BadgeType,
 } from '../services/api'
@@ -88,6 +92,10 @@ export default function Training() {
   const [activitySearch, setActivitySearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('Todas')
   const [typeFilter, setTypeFilter] = useState('Todos')
+  const [assignedUserFilter, setAssignedUserFilter] = useState('Todos')
+  const [adminQuizModalTab, setAdminQuizModalTab] = useState<'questions' | 'details'>('questions')
+  const [quizMetrics, setQuizMetrics] = useState<QuizMetricsDto | null>(null)
+  const [metricsLoading, setMetricsLoading] = useState(false)
 
   // Full Ranking Modal + All Badges Modal
   const [showAllRankingModal, setShowAllRankingModal] = useState(false)
@@ -202,10 +210,23 @@ export default function Training() {
     }
   }
 
-  const handleOpenQuizPlayer = (quiz: QuizDto) => {
+  const handleOpenQuizPlayer = async (quiz: QuizDto) => {
     setActiveQuizModal(quiz)
     setQuizAnswers({})
     setQuizResult(null)
+    setAdminQuizModalTab('questions')
+    setQuizMetrics(null)
+    if (isAdmin) {
+      setMetricsLoading(true)
+      try {
+        const m = await quizzesApi.getMetrics(quiz.id, token || undefined)
+        setQuizMetrics(m)
+      } catch {
+        setQuizMetrics(null)
+      } finally {
+        setMetricsLoading(false)
+      }
+    }
   }
 
   const handleSubmitActiveQuiz = async () => {
@@ -258,6 +279,11 @@ export default function Training() {
       ) {
         return false
       }
+      if (isAdmin && assignedUserFilter !== 'Todos') {
+        if (!(q.assignedUserIds || []).includes(assignedUserFilter)) {
+          return false
+        }
+      }
       if (activitySearch.trim()) {
         const s = activitySearch.toLowerCase()
         if (
@@ -270,7 +296,7 @@ export default function Training() {
       }
       return true
     })
-    .sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'))
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
 
   if (userLoading) {
     return (
@@ -468,6 +494,21 @@ export default function Training() {
                 <option value="Arrastar e Soltar">Arrastar e Soltar</option>
                 <option value="Preencher Lacunas">Preencher Lacunas</option>
               </select>
+              {isAdmin && (
+                <select
+                  value={assignedUserFilter}
+                  onChange={(e) => setAssignedUserFilter(e.target.value)}
+                  className="px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white max-w-[200px]"
+                  title="Filtrar por colaborador atribuído"
+                >
+                  <option value="Todos">Todos os Atribuídos</option>
+                  {allUsersList.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.fullName}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             {/* Barra de Exclusão em Massa (Apenas Admin) */}
@@ -605,6 +646,18 @@ export default function Training() {
                             {quiz.questionsCount} questões • +{quiz.xpAmount} NexP • Base:{' '}
                             <strong>{quiz.sourceTitle}</strong>
                           </p>
+                          <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] text-slate-400">
+                            {quiz.createdAt && (
+                              <span className="inline-flex items-center gap-1">
+                                <Calendar className="w-3 h-3" /> Criada em {formatBrazilDateTime(quiz.createdAt)}
+                              </span>
+                            )}
+                            {isAdmin && (
+                              <span className="text-slate-600 font-medium">
+                                • {quiz.assignedUsersCount} vinc. • {quiz.respondentsCount ?? 0} resp. ({quiz.passedCount ?? 0} aprov. / {quiz.failedCount ?? 0} reprov.)
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                       <Button
@@ -965,6 +1018,7 @@ export default function Training() {
                 <h3 className="text-xl font-bold text-slate-900">{activeQuizModal.title}</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Base de referência: <strong>{activeQuizModal.sourceTitle}</strong> • {activeQuizModal.questions.length} questões
+                  {activeQuizModal.createdAt ? ` • Criada em ${formatBrazilDateTime(activeQuizModal.createdAt)}` : ''}
                 </p>
               </div>
               <button
@@ -974,6 +1028,34 @@ export default function Training() {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {/* Abas do Modal para o Admin: Questões vs Detalhes & Métricas */}
+            {isAdmin && !quizResult && (
+              <div className="flex gap-2 border-b border-slate-200 pb-3">
+                <button
+                  type="button"
+                  onClick={() => setAdminQuizModalTab('questions')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    adminQuizModalTab === 'questions'
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  Questões & Gabarito ({activeQuizModal.questions.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdminQuizModalTab('details')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 ${
+                    adminQuizModalTab === 'details'
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  <BarChart3 className="w-3.5 h-3.5" /> Detalhes & Métricas
+                </button>
+              </div>
+            )}
 
             {/* Quiz Result Summary (after submission) */}
             {quizResult ? (
@@ -1043,6 +1125,120 @@ export default function Training() {
                     <RefreshCw className="w-4 h-4 mr-1.5" /> Tentar Novamente
                   </Button>
                   <Button onClick={() => setActiveQuizModal(null)}>Concluir e Fechar</Button>
+                </div>
+              </div>
+            ) : isAdmin && adminQuizModalTab === 'details' ? (
+              /* Aba de Detalhes & Métricas (Admin) */
+              <div className="space-y-5">
+                {metricsLoading ? (
+                  <div className="py-10 text-center text-slate-500 text-sm">
+                    Carregando métricas da atividade...
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center">
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <p className="text-lg font-extrabold text-slate-900">
+                          {quizMetrics?.assignedUsersCount ?? activeQuizModal.assignedUsersCount}
+                        </p>
+                        <p className="text-[11px] text-slate-500">Vinculados</p>
+                      </div>
+                      <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
+                        <p className="text-lg font-extrabold text-blue-900">
+                          {quizMetrics?.respondentsCount ?? activeQuizModal.respondentsCount ?? 0}
+                        </p>
+                        <p className="text-[11px] text-blue-700">Responderam</p>
+                      </div>
+                      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                        <p className="text-lg font-extrabold text-emerald-800">
+                          {quizMetrics?.passedCount ?? activeQuizModal.passedCount ?? 0}
+                        </p>
+                        <p className="text-[11px] text-emerald-700">Aprovados (&ge;60%)</p>
+                      </div>
+                      <div className="p-3 rounded-xl bg-red-50 border border-red-200">
+                        <p className="text-lg font-extrabold text-red-700">
+                          {quizMetrics?.failedCount ?? activeQuizModal.failedCount ?? 0}
+                        </p>
+                        <p className="text-[11px] text-red-600">Reprovados (&lt;60%)</p>
+                      </div>
+                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                        <p className="text-lg font-extrabold text-amber-800">
+                          {quizMetrics?.averageScore ?? activeQuizModal.averageScore ?? 0}%
+                        </p>
+                        <p className="text-[11px] text-amber-700">Média Geral</p>
+                      </div>
+                    </div>
+
+                    {/* Lista de Tentativas / Respostas */}
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                        Histórico de Respostas ({quizMetrics?.attempts?.length ?? 0})
+                      </h4>
+                      {quizMetrics && quizMetrics.attempts.length > 0 ? (
+                        <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                          {quizMetrics.attempts.map((att) => (
+                            <div
+                              key={att.id}
+                              className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                            >
+                              <div>
+                                <p className="font-bold text-slate-900">{att.userName}</p>
+                                <p className="text-[11px] text-slate-500">
+                                  {att.userEmail} • Respondido em {formatBrazilDateTime(att.createdAt)}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="font-bold text-slate-800">
+                                  {att.scorePercentage}% ({att.correctCount}/{att.totalQuestions})
+                                </span>
+                                <Badge variant={att.passed ? 'success' : 'error'}>
+                                  {att.passed ? 'Aprovado' : 'Reprovado'}
+                                </Badge>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-500 p-4 rounded-xl bg-slate-50 border border-slate-200 text-center">
+                          Nenhum colaborador respondeu esta atividade ainda.
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Colaboradores Vinculados */}
+                    {quizMetrics && quizMetrics.assignedUsers.length > 0 && (
+                      <div className="space-y-2">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                          Colaboradores Vinculados ({quizMetrics.assignedUsers.length})
+                        </h4>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">
+                          {quizMetrics.assignedUsers.map((au) => (
+                            <div
+                              key={au.userId}
+                              className="p-2.5 rounded-lg border border-slate-200 bg-white flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <p className="font-semibold text-slate-900 truncate">{au.userName}</p>
+                                <p className="text-[10px] text-slate-500 truncate">{au.userEmail}</p>
+                              </div>
+                              <Badge variant={au.completed ? (au.passed ? 'success' : 'error') : 'warning'}>
+                                {au.completed ? `${au.score}%` : 'Pendente'}
+                              </Badge>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                <div className="flex items-center justify-between pt-3 border-t border-slate-200">
+                  <Button size="sm" variant="outline" onClick={() => setShowAssignUsersModal(true)}>
+                    <Users className="w-3.5 h-3.5 mr-1.5" /> Vincular Usuários em Massa
+                  </Button>
+                  <Button variant="outline" onClick={() => setActiveQuizModal(null)}>
+                    Fechar
+                  </Button>
                 </div>
               </div>
             ) : (

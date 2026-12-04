@@ -20,7 +20,7 @@ import DescriptionRenderer from '../components/ui/DescriptionRenderer'
 import ImageUploadField from '../components/ui/ImageUploadField'
 import ImageFullscreenModal from '../components/ui/ImageFullscreenModal'
 import { useAuth } from '../contexts/AuthContext'
-import { forumApi, caseStudiesApi, categoriesApi, resolveMediaUrl, Category } from '../services/api'
+import { forumApi, caseStudiesApi, categoriesApi, resolveMediaUrl, formatBrazilDateTime, Category } from '../services/api'
 import { getItemVote, toggleItemVote } from '../utils/nexpStore'
 import { showToast, showConfirm } from '../utils/toast'
 
@@ -217,11 +217,7 @@ export default function KnowledgeBase() {
           description: c.description.replace(/<[^>]+>/g, '').slice(0, 140) + '...',
           fullContent: c.description,
           author: c.authorName || 'Colaborador',
-          date: new Date(c.createdAt).toLocaleDateString('pt-BR', {
-            day: '2-digit',
-            month: 'short',
-            year: 'numeric',
-          }),
+          date: formatBrazilDateTime(c.createdAt),
           category: c.categoryName || 'Tecnologia & DevOps',
           categoryId: c.categoryId,
           type: c.type === 1 ? 'Artigo' : c.type === 2 ? 'Erro Comum' : 'Estudo de Caso',

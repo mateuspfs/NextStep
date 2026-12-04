@@ -13,15 +13,16 @@ import {
   Save,
   KeyRound,
   Copy,
-  ChevronUp,
-  ChevronDown,
+  Eye,
+  Calendar,
 } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
-import { usersApi, caseStudiesApi, processesApi, quizzesApi, resolveMediaUrl, Content, ProcessDto } from '../../services/api'
+import { usersApi, caseStudiesApi, processesApi, quizzesApi, resolveMediaUrl, formatBrazilDateTime, Content, ProcessDto } from '../../services/api'
 import { useApi } from '../../hooks/useApi'
 import {
   getSavedActivityInsights,
   saveActivityInsight,
+  deleteActivityInsight,
   SavedActivityInsight,
 } from '../../utils/nexpStore'
 import { showToast, showConfirm } from '../../utils/toast'
@@ -121,8 +122,8 @@ export default function UsersManagement() {
   const [allProcesses, setAllProcesses] = useState<ProcessDto[]>([])
   const [activeTab, setActiveTab] = useState<'users' | 'insights'>('users')
 
-  // Expandable user activities state
-  const [expandedUserId, setExpandedUserId] = useState<string | null>(null)
+  // User details modal + activities state
+  const [selectedUserDetails, setSelectedUserDetails] = useState<User | null>(null)
   const [userRealAttemptsMap, setUserRealAttemptsMap] = useState<Record<string, AnsweredActivityRecord[]>>({})
   const [selectedActivityModal, setSelectedActivityModal] = useState<{
     user: User
@@ -135,6 +136,16 @@ export default function UsersManagement() {
     getSavedActivityInsights()
   )
   const [reinforcementFeedback, setReinforcementFeedback] = useState<string | null>(null)
+
+  // Team / Group AI Insight + Insights Pagination
+  const [showTeamInsightModal, setShowTeamInsightModal] = useState(false)
+  const [teamInsightScope, setTeamInsightScope] = useState<'all' | 'group'>('all')
+  const [teamGroupName, setTeamGroupName] = useState('')
+  const [teamSelectedUserIds, setTeamSelectedUserIds] = useState<string[]>([])
+  const [isGeneratingTeamInsight, setIsGeneratingTeamInsight] = useState(false)
+  const [insightSearch, setInsightSearch] = useState('')
+  const [insightPage, setInsightPage] = useState(1)
+  const INSIGHTS_PER_PAGE = 4
 
   // User Create / Edit Modal
   const [showCreateModal, setShowCreateModal] = useState(false)
@@ -463,17 +474,26 @@ export default function UsersManagement() {
         token || undefined
       )
 
-      const targetUserId =
-        insight.userId ||
-        users?.find((u) => u.fullName.toLowerCase() === (insight.userName || '').toLowerCase())?.id
+      const targetUserIdsToAssign =
+        insight.targetUserIds && insight.targetUserIds.length > 0
+          ? insight.targetUserIds
+          : (() => {
+              const singleId =
+                insight.userId ||
+                users?.find((u) => u.fullName.toLowerCase() === (insight.userName || '').toLowerCase())?.id
+              return singleId ? [singleId] : []
+            })()
 
-      if (createdQuiz?.id && targetUserId) {
-        await quizzesApi.assignUsers(createdQuiz.id, [targetUserId], token || undefined)
+      if (createdQuiz?.id && targetUserIdsToAssign.length > 0) {
+        await quizzesApi.assignUsers(createdQuiz.id, targetUserIdsToAssign, token || undefined)
       }
 
-      const assignedMsg = targetUserId
-        ? ` e direcionada automaticamente para ${insight.userName || 'o colaborador'}`
-        : ''
+      const assignedMsg =
+        targetUserIdsToAssign.length > 1
+          ? ` e direcionada automaticamente para ${targetUserIdsToAssign.length} colaboradores`
+          : targetUserIdsToAssign.length === 1
+          ? ` e direcionada automaticamente para ${insight.userName || 'o colaborador'}`
+          : ''
 
       showToast('Atividade de reforço criada!', {
         type: 'success',
@@ -488,6 +508,82 @@ export default function UsersManagement() {
         type: 'error',
         subtitle: err instanceof Error ? err.message : 'Tente novamente.',
       })
+    }
+  }
+
+  const handleOpenUserDetails = async (u: User) => {
+    setSelectedUserDetails(u)
+    if (!userRealAttemptsMap[u.id]) {
+      try {
+        const logs = await quizzesApi.getUserAttempts(u.id, token || undefined)
+        if (logs && logs.length > 0) {
+          const mapped: AnsweredActivityRecord[] = logs.map((l) => ({
+            id: l.id,
+            title: l.details?.quizTitle || 'Quiz Respondido',
+            category: 'Atividade Interativa',
+            score: `${l.details?.scorePercentage ?? 100}% (${l.details?.correctCount ?? 1}/${l.details?.totalQuestions ?? 1} acertos)`,
+            xpEarned: l.details?.xpEarned ?? 50,
+            completedAt: formatBrazilDateTime(l.createdAt),
+            qaList: (l.details?.qaList || []).map((qa) => ({
+              question: qa.questionText,
+              userAnswer: qa.userAnswer,
+              correctAnswer: qa.correctAnswer,
+              isCorrect: qa.isCorrect,
+            })),
+          }))
+          setUserRealAttemptsMap((prev) => ({ ...prev, [u.id]: mapped }))
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  const handleGenerateTeamInsight = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (isGeneratingTeamInsight) return
+    if (teamInsightScope === 'group' && teamSelectedUserIds.length === 0) {
+      showToast('Selecione pelo menos 1 colaborador para o grupo.', { type: 'warning' })
+      return
+    }
+    setIsGeneratingTeamInsight(true)
+    try {
+      const res = await quizzesApi.generateTeamInsight(
+        {
+          userIds: teamInsightScope === 'group' ? teamSelectedUserIds : undefined,
+          groupName: teamGroupName.trim() || undefined,
+        },
+        token || undefined
+      )
+      const updated = saveActivityInsight({
+        id: `ins-team-${Date.now()}`,
+        activityTitle: `Diagnóstico de Desempenho — ${res.groupName}`,
+        userName: res.groupName,
+        targetUserIds: res.targetUserIds,
+        insightText: res.insight,
+        wrongQuestionsSummary:
+          res.wrongQuestionsSummary && res.wrongQuestionsSummary.length > 0
+            ? res.wrongQuestionsSummary
+            : ['Nenhuma questão com erro recorrente registrada neste grupo até o momento.'],
+        wrongQaItems: res.wrongQaItems || [],
+        createdAt: new Date().toISOString(),
+      })
+      setSavedInsightsList(updated)
+      setInsightPage(1)
+      setShowTeamInsightModal(false)
+      setTeamGroupName('')
+      setTeamSelectedUserIds([])
+      showToast(
+        res.usedGemini ? 'Insight da equipe gerado com Gemini IA!' : 'Insight consolidado gerado!',
+        {
+          type: 'success',
+          subtitle: `${res.totalAttempts} tentativa(s) analisadas • Média: ${res.averageScore}%`,
+        }
+      )
+    } catch {
+      showToast('Não foi possível gerar o insight da equipe.', { type: 'error' })
+    } finally {
+      setIsGeneratingTeamInsight(false)
     }
   }
 
@@ -643,230 +739,471 @@ export default function UsersManagement() {
             <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-600">{error}</div>
           )}
 
-          {/* Expandable Users List */}
-          <div className="space-y-4">
-            {filteredUsers?.map((u) => {
-              const counters = getUserCounters(u)
-              const isExpanded = expandedUserId === u.id
-              const userActivities = [
-                ...(userRealAttemptsMap[u.id] || []),
-                ...getAnsweredActivitiesForUser(u),
-              ]
-              return (
-                <Card key={u.id} className="p-5 space-y-4">
-                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    {/* User Identity */}
-                    <div className="flex items-center gap-3.5">
-                      {resolveMediaUrl(u.photoUrl) ? (
-                        <img
-                          src={resolveMediaUrl(u.photoUrl)}
-                          alt={u.fullName}
-                          className="w-12 h-12 rounded-2xl object-cover border border-slate-200"
-                        />
-                      ) : (
-                        <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-2xl flex items-center justify-center text-white text-lg font-bold">
-                          {u.fullName.charAt(0)}
-                        </div>
-                      )}
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="font-bold text-slate-900 text-base">{u.fullName}</h3>
-                          <Badge variant={normalizeRole(u.role) === 'Admin' ? 'info' : 'default'}>
-                            {normalizeRole(u.role) === 'Admin' ? 'Admin' : 'Comum'}
-                          </Badge>
-                          {u.passwordResetRequested && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEdit(u)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-300 hover:bg-amber-200 transition-colors"
-                              title="Clique para gerar uma nova senha temporária para este usuário"
-                            >
-                              <KeyRound className="w-3 h-3" /> Solicitou reset de senha
-                            </button>
-                          )}
-                        </div>
-                        <p className="text-xs text-slate-500">{u.email}</p>
+          {/* Clean Users List (Detalhes no Modal) */}
+          <div className="space-y-3">
+            {filteredUsers?.map((u) => (
+              <Card key={u.id} className="p-4 hover:border-blue-200 transition-colors">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    {resolveMediaUrl(u.photoUrl) ? (
+                      <img
+                        src={resolveMediaUrl(u.photoUrl)}
+                        alt={u.fullName}
+                        className="w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-11 h-11 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-xl flex items-center justify-center text-white text-base font-bold shrink-0">
+                        {u.fullName.charAt(0)}
                       </div>
-                    </div>
-
-                    {/* User Metrics */}
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
-                      <div className="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200">
-                        <p className="text-sm font-extrabold text-amber-800">{u.nexPoints} NexP</p>
-                        <p className="text-[10px] text-amber-700">NexPoints</p>
-                      </div>
-                      <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200">
-                        <p className="text-sm font-bold text-slate-900">{counters.activities}</p>
-                        <p className="text-[10px] text-slate-500">Atividades Resp.</p>
-                      </div>
-                      <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200">
-                        <p className="text-sm font-bold text-slate-900">{counters.articles}</p>
-                        <p className="text-[10px] text-slate-500">Artigos Publ.</p>
-                      </div>
-                      <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200">
-                        <p className="text-sm font-bold text-slate-900">{counters.caseStudies}</p>
-                        <p className="text-[10px] text-slate-500">Casos de Uso</p>
-                      </div>
-                      <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200">
-                        <p className="text-sm font-bold text-slate-900">{counters.processes}</p>
-                        <p className="text-[10px] text-slate-500">Processos Publ.</p>
-                      </div>
-                    </div>
-
-                    {/* Actions + Botão "Atividades" */}
-                    <div className="flex items-center gap-2 shrink-0">
-                      <Button
-                        size="sm"
-                        variant={isExpanded ? 'primary' : 'outline'}
-                        onClick={async () => {
-                          const next = isExpanded ? null : u.id
-                          setExpandedUserId(next)
-                          if (next && !userRealAttemptsMap[u.id]) {
-                            try {
-                              const logs = await quizzesApi.getUserAttempts(u.id, token || undefined)
-                              if (logs && logs.length > 0) {
-                                const mapped: AnsweredActivityRecord[] = logs.map((l) => ({
-                                  id: l.id,
-                                  title: l.details?.quizTitle || 'Quiz Respondido',
-                                  category: 'Quiz Interativo',
-                                  score: `${l.details?.scorePercentage ?? 100}% (${l.details?.correctCount ?? 1}/${l.details?.totalQuestions ?? 1} acertos)`,
-                                  xpEarned: l.details?.xpEarned ?? 50,
-                                  completedAt: new Date(l.createdAt).toLocaleDateString('pt-BR'),
-                                  qaList: (l.details?.qaList || []).map((qa) => ({
-                                    question: qa.questionText,
-                                    userAnswer: qa.userAnswer,
-                                    correctAnswer: qa.correctAnswer,
-                                    isCorrect: qa.isCorrect,
-                                  })),
-                                }))
-                                setUserRealAttemptsMap((prev) => ({ ...prev, [u.id]: mapped }))
-                              }
-                            } catch {
-                              // ignore
-                            }
-                          }
-                        }}
-                      >
-                        <ClipboardList className="w-4 h-4 mr-1.5" /> Atividades ({userActivities.length}){' '}
-                        {isExpanded ? (
-                          <ChevronUp className="w-4 h-4 ml-1" />
-                        ) : (
-                          <ChevronDown className="w-4 h-4 ml-1" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-bold text-slate-900 text-sm sm:text-base truncate">{u.fullName}</h3>
+                        <Badge variant={normalizeRole(u.role) === 'Admin' ? 'info' : 'default'}>
+                          {normalizeRole(u.role) === 'Admin' ? 'Admin' : 'Comum'}
+                        </Badge>
+                        {u.passwordResetRequested && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(u)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-300 hover:bg-amber-200 transition-colors"
+                            title="Clique para gerar uma nova senha temporária para este usuário"
+                          >
+                            <KeyRound className="w-3 h-3" /> Solicitou reset de senha
+                          </button>
                         )}
-                      </Button>
-                      <button
-                        onClick={() => handleOpenEdit(u)}
-                        title="Editar Usuário"
-                        className="p-2 text-slate-500 hover:text-blue-600 rounded-lg hover:bg-slate-100"
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(u.id)}
-                        title="Excluir Usuário"
-                        className="p-2 text-slate-500 hover:text-red-600 rounded-lg hover:bg-red-50"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Expanded Answered Activities */}
-                  {isExpanded && (
-                    <div className="pt-4 border-t border-slate-200 space-y-3">
-                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                        Atividades Respondidas por {u.fullName} (Clique no card para ver respostas e gerar Insights IA):
-                      </p>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {userActivities.map((act) => {
-                          const savedInsight = activitySavedInsightsMap[act.id]
-                          return (
-                            <div
-                              key={act.id}
-                              onClick={() => {
-                                setAiInsightDraft(savedInsight || '')
-                                setSelectedActivityModal({ user: u, activity: act })
-                              }}
-                              className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white hover:border-blue-400 cursor-pointer transition-all space-y-2"
-                            >
-                              <div className="flex items-center justify-between">
-                                <Badge variant="info">{act.category}</Badge>
-                                <span className="text-xs font-bold text-emerald-700">{act.score}</span>
-                              </div>
-                              <h4 className="font-bold text-sm text-slate-900">{act.title}</h4>
-                              <p className="text-xs text-slate-500">
-                                Concluída em {act.completedAt} • +{act.xpEarned} NexP
-                              </p>
-                              {savedInsight && (
-                                <div className="p-2.5 rounded-lg bg-purple-50 border border-purple-200 text-xs text-purple-900">
-                                  <strong className="inline-flex items-center gap-1">
-                                    <Sparkles className="w-3.5 h-3.5" /> Insight IA Salvo:
-                                  </strong>{' '}
-                                  {savedInsight}
-                                </div>
-                              )}
-                            </div>
-                          )
-                        })}
                       </div>
+                      <p className="text-xs text-slate-500 truncate">
+                        {u.email}
+                        {u.createdAt ? ` • Criado em ${formatBrazilDateTime(u.createdAt)}` : ''}
+                      </p>
                     </div>
-                  )}
-                </Card>
-              )
-            })}
-          </div>
-        </>
-      ) : (
-        /* Aba de Recursos de Aprendizagem & Insights de IA */
-        <div className="space-y-6">
-          <Card className="p-6 bg-gradient-to-r from-purple-950 via-indigo-900 to-slate-900 text-white border-0">
-            <h2 className="text-xl font-bold mb-1 flex items-center gap-2">
-              <Brain className="w-6 h-6 text-purple-300" /> Recursos de Aprendizagem — Resumos, Insights de IA e Fixação Ativa
-            </h2>
-            <p className="text-xs text-purple-100 leading-relaxed max-w-3xl">
-              Esta central consolida as análises geradas por IA a partir das respostas dos colaboradores nas atividades, permitindo identificar lacunas técnicas e gerar novas tarefas focadas nas questões mais respondidas incorretamente.
-            </p>
-          </Card>
-
-          <div className="grid grid-cols-1 gap-4">
-            {savedInsightsList.map((ins) => (
-              <Card key={ins.id} className="p-5 space-y-3 border-l-4 border-l-purple-600">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant="info">{ins.activityTitle}</Badge>
-                      {ins.userName && (
-                        <span className="text-xs text-slate-500">Colaborador: {ins.userName}</span>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      Gerado em {new Date(ins.createdAt).toLocaleDateString('pt-BR')}
-                    </p>
                   </div>
-                  <Button size="sm" onClick={() => handleCreateReinforcementActivity(ins)}>
-                    <Zap className="w-4 h-4 mr-1.5" /> Criar Atividade com Questões Mais Erradas
-                  </Button>
-                </div>
 
-                <div className="p-3.5 rounded-xl bg-purple-50/70 border border-purple-200 text-sm text-slate-800 leading-relaxed">
-                  {ins.insightText}
-                </div>
-
-                {ins.wrongQuestionsSummary.length > 0 && (
-                  <div className="space-y-1">
-                    <p className="text-xs font-bold text-red-700">
-                      Questões com Maior Índice de Erro Identificadas:
-                    </p>
-                    <ul className="list-disc pl-5 text-xs text-slate-600 space-y-1">
-                      {ins.wrongQuestionsSummary.map((wq, i) => (
-                        <li key={i}>{wq}</li>
-                      ))}
-                    </ul>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button size="sm" variant="outline" onClick={() => handleOpenUserDetails(u)}>
+                      <Eye className="w-4 h-4 mr-1.5" /> Detalhes
+                    </Button>
+                    <button
+                      onClick={() => handleOpenEdit(u)}
+                      title="Editar Usuário"
+                      className="p-2 text-slate-500 hover:text-blue-600 rounded-lg hover:bg-slate-100"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => handleDelete(u.id)}
+                      title="Excluir Usuário"
+                      className="p-2 text-slate-500 hover:text-red-600 rounded-lg hover:bg-red-50"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
-                )}
+                </div>
               </Card>
             ))}
           </div>
+        </>
+      ) : (
+        /* Aba de Recursos de Aprendizagem & Insights de IA (com Paginação e Gerador de Equipe/Grupo) */
+        (() => {
+          const filteredInsights = savedInsightsList.filter((ins) => {
+            if (!insightSearch.trim()) return true
+            const q = insightSearch.toLowerCase()
+            return (
+              ins.activityTitle.toLowerCase().includes(q) ||
+              (ins.userName || '').toLowerCase().includes(q) ||
+              ins.insightText.toLowerCase().includes(q)
+            )
+          })
+          const totalInsightPages = Math.max(1, Math.ceil(filteredInsights.length / INSIGHTS_PER_PAGE))
+          const safePage = Math.min(insightPage, totalInsightPages)
+          const paginatedInsights = filteredInsights.slice(
+            (safePage - 1) * INSIGHTS_PER_PAGE,
+            safePage * INSIGHTS_PER_PAGE
+          )
+
+          return (
+            <div className="space-y-5">
+              <Card className="p-6 bg-gradient-to-r from-purple-950 via-indigo-900 to-slate-900 text-white border-0">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-xl font-bold mb-1 flex items-center gap-2">
+                      <Brain className="w-6 h-6 text-purple-300" /> Insights de IA & Diagnóstico da Equipe
+                    </h2>
+                    <p className="text-xs text-purple-100 leading-relaxed max-w-2xl">
+                      Gere diagnósticos pedagógicos com Gemini IA para toda a equipe ou para um grupo selecionado de colaboradores, acompanhe lacunas técnicas e crie atividades de reforço direcionadas.
+                    </p>
+                  </div>
+                  <Button
+                    onClick={() => {
+                      setTeamInsightScope('all')
+                      setTeamGroupName('')
+                      setTeamSelectedUserIds([])
+                      setShowTeamInsightModal(true)
+                    }}
+                    className="bg-purple-600 hover:bg-purple-500 text-white shrink-0"
+                  >
+                    <Sparkles className="w-4 h-4 mr-1.5" /> Gerar Insight de Equipe / Grupo
+                  </Button>
+                </div>
+              </Card>
+
+              {/* Busca e resumo de paginação */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <input
+                  type="text"
+                  value={insightSearch}
+                  onChange={(e) => {
+                    setInsightSearch(e.target.value)
+                    setInsightPage(1)
+                  }}
+                  placeholder="Filtrar insights por atividade, colaborador, grupo ou palavra-chave..."
+                  className="flex-1 px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-purple-500"
+                />
+                <span className="text-xs text-slate-500 shrink-0">
+                  {filteredInsights.length} insight(s) • Página {safePage} de {totalInsightPages}
+                </span>
+              </div>
+
+              {paginatedInsights.length === 0 ? (
+                <Card className="p-10 text-center text-slate-500 text-sm">
+                  Nenhum insight encontrado. Clique em <strong>Gerar Insight de Equipe / Grupo</strong> acima para criar o primeiro diagnóstico!
+                </Card>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {paginatedInsights.map((ins) => (
+                    <Card key={ins.id} className="p-5 flex flex-col justify-between gap-3 border-l-4 border-l-purple-600">
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge variant="info">{ins.userName || 'Equipe Geral'}</Badge>
+                              <span className="text-[11px] text-slate-400 inline-flex items-center gap-1">
+                                <Calendar className="w-3 h-3" /> {formatBrazilDateTime(ins.createdAt)}
+                              </span>
+                            </div>
+                            <h4 className="font-bold text-slate-900 text-sm mt-1.5 line-clamp-2">
+                              {ins.activityTitle}
+                            </h4>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const updated = deleteActivityInsight(ins.id)
+                              setSavedInsightsList(updated)
+                              showToast('Insight removido', { type: 'info' })
+                            }}
+                            title="Excluir Insight"
+                            className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 shrink-0"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <div className="p-3 rounded-xl bg-purple-50/70 border border-purple-200 text-xs text-slate-800 leading-relaxed">
+                          {ins.insightText}
+                        </div>
+
+                        {ins.wrongQuestionsSummary.length > 0 && (
+                          <div className="space-y-1">
+                            <p className="text-[11px] font-bold text-red-700">
+                              Principais pontos de atenção ({ins.wrongQuestionsSummary.length}):
+                            </p>
+                            <ul className="list-disc pl-4 text-xs text-slate-600 space-y-0.5">
+                              {ins.wrongQuestionsSummary.slice(0, 3).map((wq, i) => (
+                                <li key={i} className="line-clamp-2">{wq}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-100 flex justify-end">
+                        <Button size="sm" onClick={() => handleCreateReinforcementActivity(ins)}>
+                          <Zap className="w-3.5 h-3.5 mr-1.5" /> Criar Atividade de Reforço
+                        </Button>
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+              )}
+
+              {/* Controles de Paginação */}
+              {totalInsightPages > 1 && (
+                <div className="flex items-center justify-between pt-3 border-t border-slate-200">
+                  <span className="text-xs text-slate-500">
+                    Exibindo {paginatedInsights.length} de {filteredInsights.length} insights
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={safePage <= 1}
+                      onClick={() => setInsightPage((p) => Math.max(1, p - 1))}
+                    >
+                      Anterior
+                    </Button>
+                    <span className="text-xs font-semibold text-slate-700 px-2">
+                      {safePage} / {totalInsightPages}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={safePage >= totalInsightPages}
+                      onClick={() => setInsightPage((p) => Math.min(totalInsightPages, p + 1))}
+                    >
+                      Próxima
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )
+        })()
+      )}
+
+      {/* Modal: Detalhes Completos do Usuário (Métricas + Atividades Respondidas) */}
+      {selectedUserDetails && (() => {
+        const u = selectedUserDetails
+        const counters = getUserCounters(u)
+        const userActivities = [
+          ...(userRealAttemptsMap[u.id] || []),
+          ...getAnsweredActivitiesForUser(u),
+        ]
+        return (
+          <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+            <Card className="w-full max-w-3xl p-6 max-h-[90vh] overflow-y-auto space-y-5">
+              <div className="flex items-start justify-between border-b border-slate-200 pb-4">
+                <div className="flex items-center gap-3.5">
+                  {resolveMediaUrl(u.photoUrl) ? (
+                    <img
+                      src={resolveMediaUrl(u.photoUrl)}
+                      alt={u.fullName}
+                      className="w-14 h-14 rounded-2xl object-cover border border-slate-200"
+                    />
+                  ) : (
+                    <div className="w-14 h-14 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-2xl flex items-center justify-center text-white text-xl font-bold">
+                      {u.fullName.charAt(0)}
+                    </div>
+                  )}
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-lg font-bold text-slate-900">{u.fullName}</h3>
+                      <Badge variant={normalizeRole(u.role) === 'Admin' ? 'info' : 'default'}>
+                        {normalizeRole(u.role) === 'Admin' ? 'Admin' : 'Comum'}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-slate-500">{u.email}</p>
+                    {u.createdAt && (
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Cadastrado em {formatBrazilDateTime(u.createdAt)}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <button
+                  onClick={() => setSelectedUserDetails(null)}
+                  className="text-slate-400 hover:text-slate-700 p-1"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Métricas detalhadas (antes poluíam cada linha da listagem) */}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center">
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                  <p className="text-lg font-extrabold text-amber-800">{u.nexPoints}</p>
+                  <p className="text-[11px] text-amber-700 font-medium">NexPoints</p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <p className="text-lg font-bold text-slate-900">{counters.activities}</p>
+                  <p className="text-[11px] text-slate-500">Atividades Resp.</p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <p className="text-lg font-bold text-slate-900">{counters.articles}</p>
+                  <p className="text-[11px] text-slate-500">Artigos Publ.</p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <p className="text-lg font-bold text-slate-900">{counters.caseStudies}</p>
+                  <p className="text-[11px] text-slate-500">Estudos de Caso</p>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <p className="text-lg font-bold text-slate-900">{counters.processes}</p>
+                  <p className="text-[11px] text-slate-500">Processos Publ.</p>
+                </div>
+              </div>
+
+              {/* Atividades Respondidas */}
+              <div className="space-y-3">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                  <ClipboardList className="w-4 h-4" /> Atividades Respondidas ({userActivities.length}) — Clique para auditar respostas e gerar Insight IA:
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {userActivities.map((act) => {
+                    const savedInsight = activitySavedInsightsMap[act.id]
+                    return (
+                      <div
+                        key={act.id}
+                        onClick={() => {
+                          setAiInsightDraft(savedInsight || '')
+                          setSelectedActivityModal({ user: u, activity: act })
+                        }}
+                        className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white hover:border-blue-400 cursor-pointer transition-all space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <Badge variant="info">{act.category}</Badge>
+                          <span className="text-xs font-bold text-emerald-700">{act.score}</span>
+                        </div>
+                        <h4 className="font-bold text-sm text-slate-900">{act.title}</h4>
+                        <p className="text-[11px] text-slate-500">
+                          Concluída em {act.completedAt} • +{act.xpEarned} NexP
+                        </p>
+                        {savedInsight && (
+                          <div className="p-2 rounded-lg bg-purple-50 border border-purple-200 text-[11px] text-purple-900 line-clamp-2">
+                            <strong>Insight IA:</strong> {savedInsight}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2 border-t border-slate-200">
+                <Button variant="outline" onClick={() => setSelectedUserDetails(null)}>
+                  Fechar Detalhes
+                </Button>
+              </div>
+            </Card>
+          </div>
+        )
+      })()}
+
+      {/* Modal: Gerar Insight de Grupo ou Equipe Inteira com IA */}
+      {showTeamInsightModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <Card className="w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-purple-600" /> Gerar Insight com IA (Equipe / Grupo)
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowTeamInsightModal(false)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleGenerateTeamInsight} className="space-y-4">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTeamInsightScope('all')}
+                  className={`p-3 rounded-xl border text-xs font-bold text-left transition-colors ${
+                    teamInsightScope === 'all'
+                      ? 'border-purple-500 bg-purple-50 text-purple-900'
+                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <p>Equipe Inteira</p>
+                  <p className="text-[11px] font-normal mt-0.5 opacity-80">
+                    Analisa todos os colaboradores comuns
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTeamInsightScope('group')}
+                  className={`p-3 rounded-xl border text-xs font-bold text-left transition-colors ${
+                    teamInsightScope === 'group'
+                      ? 'border-purple-500 bg-purple-50 text-purple-900'
+                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <p>Grupo Personalizado</p>
+                  <p className="text-[11px] font-normal mt-0.5 opacity-80">
+                    Escolha colaboradores específicos
+                  </p>
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Nome do Grupo / Análise (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={teamGroupName}
+                  onChange={(e) => setTeamGroupName(e.target.value)}
+                  placeholder={
+                    teamInsightScope === 'all'
+                      ? 'Ex.: Equipe Geral — Dezembro'
+                      : 'Ex.: Time de Operações / Turma Onboarding'
+                  }
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              {teamInsightScope === 'group' && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-slate-700">
+                      Selecione os Colaboradores ({teamSelectedUserIds.length} selecionado(s))
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTeamSelectedUserIds(
+                          (users || []).filter((u) => normalizeRole(u.role) === 'Common').map((u) => u.id)
+                        )
+                      }
+                      className="text-xs font-semibold text-purple-600 hover:underline"
+                    >
+                      Selecionar Todos
+                    </button>
+                  </div>
+                  <div className="max-h-52 overflow-y-auto space-y-1.5 border border-slate-200 rounded-lg p-2">
+                    {(users || [])
+                      .filter((u) => normalizeRole(u.role) === 'Common')
+                      .map((u) => {
+                        const checked = teamSelectedUserIds.includes(u.id)
+                        return (
+                          <label
+                            key={u.id}
+                            className="flex items-center gap-2.5 p-2 rounded-lg hover:bg-slate-50 cursor-pointer text-xs"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setTeamSelectedUserIds((prev) =>
+                                  checked ? prev.filter((id) => id !== u.id) : [...prev, u.id]
+                                )
+                              }
+                            />
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-900 truncate">{u.fullName}</p>
+                              <p className="text-[11px] text-slate-500 truncate">{u.email}</p>
+                            </div>
+                          </label>
+                        )
+                      })}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                <Button type="button" variant="outline" onClick={() => setShowTeamInsightModal(false)}>
+                  Cancelar
+                </Button>
+                <Button type="submit" disabled={isGeneratingTeamInsight}>
+                  {isGeneratingTeamInsight ? 'Analisando com IA...' : 'Gerar Diagnóstico IA'}
+                </Button>
+              </div>
+            </form>
+          </Card>
         </div>
       )}
 

@@ -20,6 +20,7 @@ import {
   usersApi,
   statsApi,
   resolveMediaUrl,
+  formatBrazilDateTime,
   ProcessDto,
   PendingProcessReviewDto,
   Content,
@@ -485,7 +486,7 @@ export default function ApprovalsManagement() {
 
               <div className="flex items-center justify-between text-xs text-slate-400 pt-1">
                 <span className="inline-flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5" /> {new Date(item.createdAt).toLocaleDateString('pt-BR')}
+                  <Calendar className="w-3.5 h-3.5" /> {formatBrazilDateTime(item.createdAt)}
                 </span>
                 <Badge
                   variant={

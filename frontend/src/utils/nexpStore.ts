@@ -218,6 +218,7 @@ export interface SavedActivityInsight {
   id: string
   activityTitle: string
   userId?: string
+  targetUserIds?: string[]
   userName?: string
   modality?: string
   category?: string
@@ -254,6 +255,13 @@ export function getSavedActivityInsights(): SavedActivityInsight[] {
 export function saveActivityInsight(insight: SavedActivityInsight): SavedActivityInsight[] {
   const current = getSavedActivityInsights()
   const updated = [insight, ...current]
+  localStorage.setItem(ACTIVITY_INSIGHTS_KEY, JSON.stringify(updated))
+  return updated
+}
+
+export function deleteActivityInsight(id: string): SavedActivityInsight[] {
+  const current = getSavedActivityInsights()
+  const updated = current.filter((i) => i.id !== id)
   localStorage.setItem(ACTIVITY_INSIGHTS_KEY, JSON.stringify(updated))
   return updated
 }

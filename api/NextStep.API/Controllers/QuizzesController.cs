@@ -87,6 +87,279 @@ public class QuizzesController : ControllerBase
         return Ok(MapQuizDto(quiz, currentUserId));
     }
 
+    [HttpGet("{id:guid}/metrics")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> GetQuizMetrics(Guid id)
+    {
+        var quiz = await _context.Quizzes
+            .Include(q => q.Activity)
+                .ThenInclude(a => a.UserActivities)
+                    .ThenInclude(ua => ua.User)
+            .FirstOrDefaultAsync(q => q.Id == id);
+
+        if (quiz == null) return NotFound(new { message = "Atividade não encontrada." });
+
+        var quizIdStr = id.ToString();
+        var allLogs = await _context.LearningLogs.AsNoTracking()
+            .Include(l => l.User)
+            .Where(l => l.Action == "QUIZ_ATTEMPT" ||
+                        l.Action == "QUIZ_XP_PENDING" ||
+                        l.Action == "QUIZ_XP_APPROVED" ||
+                        l.Action == "QUIZ_XP_REJECTED")
+            .OrderByDescending(l => l.CreatedAt)
+            .Take(200)
+            .ToListAsync();
+
+        var matchingAttempts = new List<object>();
+        var scores = new List<int>();
+        var respondentIds = new HashSet<Guid>();
+        int passedCount = 0;
+        int failedCount = 0;
+
+        foreach (var log in allLogs)
+        {
+            if (string.IsNullOrWhiteSpace(log.Details)) continue;
+            try
+            {
+                var doc = JsonSerializer.Deserialize<JsonElement>(log.Details);
+                var logQuizId = doc.TryGetProperty("quizId", out var qidEl) ? qidEl.GetString() : null;
+                var logQuizTitle = doc.TryGetProperty("quizTitle", out var qtEl) ? qtEl.GetString() : null;
+                var matches = string.Equals(logQuizId, quizIdStr, StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(logQuizTitle, quiz.Title, StringComparison.OrdinalIgnoreCase);
+                if (!matches) continue;
+
+                var scorePct = doc.TryGetProperty("scorePercentage", out var spEl) ? spEl.GetInt32() : 0;
+                var correct = doc.TryGetProperty("correctCount", out var ccEl) ? ccEl.GetInt32() : 0;
+                var total = doc.TryGetProperty("totalQuestions", out var tqEl) ? tqEl.GetInt32() : 0;
+                var passed = scorePct >= 60;
+
+                respondentIds.Add(log.UserId);
+                scores.Add(scorePct);
+                if (passed) passedCount++;
+                else failedCount++;
+
+                matchingAttempts.Add(new
+                {
+                    id = log.Id,
+                    userId = log.UserId,
+                    userName = log.User?.FullName ?? "Colaborador",
+                    userEmail = log.User?.Email ?? "",
+                    scorePercentage = scorePct,
+                    correctCount = correct,
+                    totalQuestions = total,
+                    passed,
+                    xpStatus = log.Action == "QUIZ_XP_APPROVED" ? "Aprovado" : log.Action == "QUIZ_XP_REJECTED" ? "Reprovado" : "Pendente",
+                    createdAt = DateTime.SpecifyKind(log.CreatedAt, DateTimeKind.Utc).ToString("O")
+                });
+            }
+            catch { }
+        }
+
+        var assignedUsers = (quiz.Activity?.UserActivities ?? new List<UserActivity>())
+            .Select(ua => new
+            {
+                userId = ua.UserId,
+                userName = ua.User?.FullName ?? "Colaborador",
+                userEmail = ua.User?.Email ?? "",
+                completed = ua.Completed,
+                score = ua.Score,
+                passed = ua.Completed && ua.Score >= 60,
+                completedAt = ua.CompletedAt.HasValue
+                    ? DateTime.SpecifyKind(ua.CompletedAt.Value, DateTimeKind.Utc).ToString("O")
+                    : null
+            })
+            .ToList();
+
+        // Se não houver logs detalhados mas houver UserActivities concluídas, usa UserActivities nos contadores
+        if (matchingAttempts.Count == 0 && assignedUsers.Any(a => a.completed))
+        {
+            var completed = assignedUsers.Where(a => a.completed).ToList();
+            passedCount = completed.Count(a => a.passed);
+            failedCount = completed.Count(a => !a.passed);
+            scores.AddRange(completed.Select(a => a.score));
+            foreach (var c in completed) respondentIds.Add(c.userId);
+        }
+
+        var avgScore = scores.Count > 0 ? (int)Math.Round(scores.Average()) : 0;
+
+        return Ok(new
+        {
+            quizId = quiz.Id,
+            title = quiz.Title,
+            createdAt = DateTime.SpecifyKind(quiz.CreatedAt, DateTimeKind.Utc).ToString("O"),
+            assignedUsersCount = assignedUsers.Count,
+            respondentsCount = respondentIds.Count,
+            attemptsCount = matchingAttempts.Count > 0 ? matchingAttempts.Count : respondentIds.Count,
+            passedCount,
+            failedCount,
+            averageScore = avgScore,
+            assignedUsers,
+            attempts = matchingAttempts
+        });
+    }
+
+    [HttpPost("generate-team-insight")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> GenerateTeamInsight([FromBody] GenerateTeamInsightRequest? request = null)
+    {
+        var allCommonUsers = await _context.Users.AsNoTracking()
+            .Where(u => u.Role == UserRole.Common)
+            .ToListAsync();
+
+        var requestedIds = (request?.UserIds ?? new List<Guid>()).Distinct().ToHashSet();
+        var targetUsers = requestedIds.Count > 0
+            ? allCommonUsers.Where(u => requestedIds.Contains(u.Id)).ToList()
+            : allCommonUsers;
+
+        var targetUserIds = targetUsers.Select(u => u.Id).ToHashSet();
+        var groupLabel = !string.IsNullOrWhiteSpace(request?.GroupName)
+            ? request!.GroupName.Trim()
+            : requestedIds.Count > 0
+                ? $"Grupo Selecionado ({targetUsers.Count} colaboradores)"
+                : $"Equipe Inteira ({targetUsers.Count} colaboradores)";
+
+        var allLogs = await _context.LearningLogs.AsNoTracking()
+            .Where(l => l.Action == "QUIZ_ATTEMPT" ||
+                        l.Action == "QUIZ_XP_PENDING" ||
+                        l.Action == "QUIZ_XP_APPROVED" ||
+                        l.Action == "QUIZ_XP_REJECTED")
+            .OrderByDescending(l => l.CreatedAt)
+            .Take(300)
+            .ToListAsync();
+
+        var groupLogs = allLogs.Where(l => targetUserIds.Contains(l.UserId)).ToList();
+
+        int totalAttempts = 0;
+        int passedAttempts = 0;
+        int failedAttempts = 0;
+        var scores = new List<int>();
+        var activeUsers = new HashSet<Guid>();
+        var wrongFreq = new Dictionary<string, (int Count, string CorrectAnswer)>(StringComparer.OrdinalIgnoreCase);
+        var sampleQaList = new List<InsightQuestionAnswerDto>();
+
+        foreach (var log in groupLogs)
+        {
+            if (string.IsNullOrWhiteSpace(log.Details)) continue;
+            try
+            {
+                var doc = JsonSerializer.Deserialize<JsonElement>(log.Details);
+                var scorePct = doc.TryGetProperty("scorePercentage", out var spEl) ? spEl.GetInt32() : 0;
+                totalAttempts++;
+                scores.Add(scorePct);
+                activeUsers.Add(log.UserId);
+                if (scorePct >= 60) passedAttempts++;
+                else failedAttempts++;
+
+                if (doc.TryGetProperty("qaList", out var qaEl) && qaEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in qaEl.EnumerateArray())
+                    {
+                        var qText = item.TryGetProperty("questionText", out var qProp) ? qProp.GetString() ?? "" : "";
+                        var uAns = item.TryGetProperty("userAnswer", out var uProp) ? uProp.GetString() ?? "" : "";
+                        var cAns = item.TryGetProperty("correctAnswer", out var cProp) ? cProp.GetString() ?? "" : "";
+                        var isCorr = item.TryGetProperty("isCorrect", out var icProp) && icProp.GetBoolean();
+
+                        if (string.IsNullOrWhiteSpace(qText)) continue;
+
+                        if (!isCorr)
+                        {
+                            if (wrongFreq.TryGetValue(qText, out var prev))
+                                wrongFreq[qText] = (prev.Count + 1, string.IsNullOrWhiteSpace(prev.CorrectAnswer) ? cAns : prev.CorrectAnswer);
+                            else
+                                wrongFreq[qText] = (1, cAns);
+                        }
+
+                        if (sampleQaList.Count < 16)
+                        {
+                            sampleQaList.Add(new InsightQuestionAnswerDto
+                            {
+                                Question = qText,
+                                UserAnswer = uAns,
+                                CorrectAnswer = cAns,
+                                IsCorrect = isCorr
+                            });
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        var avgScore = scores.Count > 0 ? (int)Math.Round(scores.Average()) : 0;
+        var topWrong = wrongFreq
+            .OrderByDescending(kv => kv.Value.Count)
+            .Take(5)
+            .Select(kv => new
+            {
+                question = kv.Key,
+                correctAnswer = string.IsNullOrWhiteSpace(kv.Value.CorrectAnswer)
+                    ? "Seguir o procedimento padrão homologado na plataforma NextStep."
+                    : kv.Value.CorrectAnswer,
+                errorCount = kv.Value.Count
+            })
+            .ToList();
+
+        var aiPromptQa = topWrong.Select(w => new InsightQuestionAnswerDto
+        {
+            Question = w.question,
+            UserAnswer = $"Errou {w.errorCount}x na equipe",
+            CorrectAnswer = w.correctAnswer,
+            IsCorrect = false
+        }).ToList();
+
+        if (aiPromptQa.Count == 0)
+        {
+            aiPromptQa = sampleQaList.Take(6).ToList();
+        }
+
+        var scoreSummary = totalAttempts > 0
+            ? $"{avgScore}% de média geral em {totalAttempts} tentativas ({passedAttempts} aprovadas / {failedAttempts} reprovadas) entre {activeUsers.Count} de {targetUsers.Count} colaboradores"
+            : $"Nenhuma tentativa registrada ainda entre os {targetUsers.Count} colaboradores selecionados";
+
+        string? aiText = null;
+        if (aiPromptQa.Count > 0 || totalAttempts > 0)
+        {
+            aiText = await _geminiAiService.GenerateLearningInsightAsync(
+                groupLabel,
+                $"Diagnóstico Consolidado de Aprendizagem — {groupLabel}",
+                scoreSummary,
+                aiPromptQa);
+        }
+
+        var usedGemini = !string.IsNullOrWhiteSpace(aiText);
+        if (!usedGemini)
+        {
+            if (totalAttempts == 0)
+            {
+                aiText = $"Diagnóstico para {groupLabel}: Ainda não há respostas registradas nas atividades para este grupo ({targetUsers.Count} colaborador(es)). Recomenda-se vincular atividades prioritárias na Gestão de Atividades para iniciar o acompanhamento de desempenho.";
+            }
+            else if (topWrong.Count > 0)
+            {
+                aiText = $"Diagnóstico consolidado para {groupLabel}: Em {totalAttempts} tentativa(s) ({activeUsers.Count} colaborador(es) ativos), a média de aproveitamento foi de {avgScore}% ({passedAttempts} aprovada(s) e {failedAttempts} reprovada(s)). A questão com maior índice de erro foi \"{topWrong[0].question}\" ({topWrong[0].errorCount} erro(s)). Recomenda-se gerar uma atividade de reforço dirigida focada nos tópicos listados abaixo.";
+            }
+            else
+            {
+                aiText = $"Diagnóstico consolidado para {groupLabel}: Excelente desempenho geral com média de {avgScore}% em {totalAttempts} tentativa(s) ({passedAttempts} aprovada(s)). Recomenda-se evoluir para atividades de nível mais avançado.";
+            }
+        }
+
+        return Ok(new
+        {
+            insight = aiText,
+            usedGemini,
+            groupName = groupLabel,
+            targetUserIds = targetUsers.Select(u => u.Id).ToList(),
+            totalUsersCount = targetUsers.Count,
+            activeUsersCount = activeUsers.Count,
+            totalAttempts,
+            passedAttempts,
+            failedAttempts,
+            averageScore = avgScore,
+            wrongQuestionsSummary = topWrong.Select(w => w.question).ToList(),
+            wrongQaItems = topWrong.Select(w => new { w.question, w.correctAnswer }).ToList()
+        });
+    }
+
     [HttpPost]
     [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Create([FromBody] CreateQuizRequest request)
@@ -764,6 +1037,14 @@ public class QuizzesController : ControllerBase
 
         var levelInt = (int)(q.Activity?.Level ?? TechnicalLevel.Beginner);
 
+        var userActivities = q.Activity?.UserActivities ?? new List<UserActivity>();
+        var completedActivities = userActivities.Where(ua => ua.Completed).ToList();
+        var passedCount = completedActivities.Count(ua => ua.Score >= 60);
+        var failedCount = completedActivities.Count(ua => ua.Score < 60);
+        var averageScore = completedActivities.Count > 0
+            ? (int)Math.Round(completedActivities.Average(ua => ua.Score))
+            : 0;
+
         return new
         {
             id = q.Id,
@@ -778,10 +1059,15 @@ public class QuizzesController : ControllerBase
             levelLabel = levelInt == 0 ? "Iniciante" : levelInt == 1 ? "Intermediário" : "Avançado",
             authorName = q.Activity?.Author?.FullName ?? "Liderança Técnica",
             questionsCount = q.QuizQuestions?.Count ?? 0,
-            assignedUsersCount = q.Activity?.UserActivities?.Count ?? 0,
+            assignedUsersCount = userActivities.Count,
+            assignedUserIds = userActivities.Select(ua => ua.UserId).Distinct().ToList(),
+            respondentsCount = completedActivities.Count,
+            passedCount,
+            failedCount,
+            averageScore,
             userCompleted = userAct?.Completed ?? false,
             userScore = userAct?.Score ?? 0,
-            createdAt = q.CreatedAt,
+            createdAt = DateTime.SpecifyKind(q.CreatedAt, DateTimeKind.Utc).ToString("O"),
             questions = (q.QuizQuestions ?? new List<QuizQuestion>())
                 .OrderBy(qq => qq.CreatedAt)
                 .Select(qq => new
@@ -1192,6 +1478,12 @@ public class GenerateLearningInsightRequest
     public string ActivityTitle { get; set; } = string.Empty;
     public string Score { get; set; } = string.Empty;
     public List<InsightQuestionAnswerDto> QaList { get; set; } = new();
+}
+
+public class GenerateTeamInsightRequest
+{
+    public List<Guid>? UserIds { get; set; }
+    public string? GroupName { get; set; }
 }
 
 public class RejectXpRequest

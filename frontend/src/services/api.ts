@@ -30,6 +30,35 @@ export function resolveMediaUrl(url?: string | null): string {
   return `${API_ORIGIN}/${trimmed}`
 }
 
+export function formatBrazilDateTime(dateInput?: string | Date | null): string {
+  if (!dateInput) return ''
+  let d: Date
+  if (dateInput instanceof Date) {
+    d = dateInput
+  } else {
+    const raw = String(dateInput).trim()
+    if (!raw) return ''
+    const hasTz = /([zZ]|[+-]\d{2}:?\d{2})$/.test(raw)
+    const normalized = !hasTz && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(raw) ? `${raw}Z` : raw
+    d = new Date(normalized)
+  }
+  if (Number.isNaN(d.getTime())) return ''
+  const parts = new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d)
+  const map: Record<string, string> = {}
+  parts.forEach((p) => {
+    if (p.type !== 'literal') map[p.type] = p.value
+  })
+  return `${map.day}/${map.month}/${map.year} às ${map.hour}:${map.minute}`
+}
+
 interface RequestOptions {
   method?: string
   body?: unknown
@@ -320,10 +349,63 @@ export interface QuizDto {
   authorName: string
   questionsCount: number
   assignedUsersCount: number
+  assignedUserIds?: string[]
+  respondentsCount?: number
+  passedCount?: number
+  failedCount?: number
+  averageScore?: number
   userCompleted: boolean
   userScore: number
   createdAt: string
   questions: QuizQuestionDto[]
+}
+
+export interface QuizMetricsDto {
+  quizId: string
+  title: string
+  createdAt: string
+  assignedUsersCount: number
+  respondentsCount: number
+  attemptsCount: number
+  passedCount: number
+  failedCount: number
+  averageScore: number
+  assignedUsers: {
+    userId: string
+    userName: string
+    userEmail: string
+    completed: boolean
+    score: number
+    passed: boolean
+    completedAt?: string | null
+  }[]
+  attempts: {
+    id: string
+    userId: string
+    userName: string
+    userEmail: string
+    scorePercentage: number
+    correctCount: number
+    totalQuestions: number
+    passed: boolean
+    xpStatus: string
+    createdAt: string
+  }[]
+}
+
+export interface TeamInsightResponse {
+  insight: string
+  usedGemini: boolean
+  groupName: string
+  targetUserIds: string[]
+  totalUsersCount: number
+  activeUsersCount: number
+  totalAttempts: number
+  passedAttempts: number
+  failedAttempts: number
+  averageScore: number
+  wrongQuestionsSummary: string[]
+  wrongQaItems: { question: string; correctAnswer: string }[]
 }
 
 export interface CreateQuizData {
@@ -459,6 +541,14 @@ export const quizzesApi = {
     token?: string
   ) =>
     apiRequest<{ insight: string; usedGemini: boolean }>('/quizzes/generate-insight', {
+      method: 'POST',
+      body: data,
+      token,
+    }),
+  getMetrics: (quizId: string, token?: string) =>
+    apiRequest<QuizMetricsDto>(`/quizzes/${quizId}/metrics`, { token }),
+  generateTeamInsight: (data: { userIds?: string[]; groupName?: string }, token?: string) =>
+    apiRequest<TeamInsightResponse>('/quizzes/generate-team-insight', {
       method: 'POST',
       body: data,
       token,

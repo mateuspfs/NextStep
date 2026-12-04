@@ -16,7 +16,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
-import { processesApi, categoriesApi, ProcessReviewDto } from '../services/api'
+import { processesApi, categoriesApi, formatBrazilDateTime, ProcessReviewDto } from '../services/api'
 import { getItemVote, toggleItemVote } from '../utils/nexpStore'
 import { showToast, showConfirm } from '../utils/toast'
 import Card from '../components/ui/Card'
@@ -35,6 +35,7 @@ export interface ProcessItem {
   author: string
   status: string
   steps?: string[]
+  createdAt?: string
 }
 
 const initialProcesses: ProcessItem[] = [
@@ -512,6 +513,11 @@ export default function Processes() {
                       <User className="w-4 h-4 text-slate-400" />
                       {process.author}
                     </span>
+                    {process.createdAt && (
+                      <span className="text-slate-400">
+                        Criado em {formatBrazilDateTime(process.createdAt)}
+                      </span>
+                    )}
                     {process.steps && (
                       <span className="flex items-center gap-1.5 text-slate-400">
                         <ClipboardList className="w-4 h-4" />
