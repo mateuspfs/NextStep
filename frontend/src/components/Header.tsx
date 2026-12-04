@@ -259,8 +259,9 @@ export default function Header({ onOpenPasswordReset, onOpenMobileMenu }: Header
     : []
 
   const handleLogout = () => {
+    const wasAdmin = isAdmin
     logout()
-    navigate('/login')
+    navigate(wasAdmin ? '/admin/login' : '/login')
   }
 
   const handleDismissNotification = async (id: string) => {

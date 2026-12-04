@@ -16,7 +16,7 @@ interface AuthContextType {
   token: string | null
   isAuthenticated: boolean
   isLoading: boolean
-  login: (email: string, password: string) => Promise<void>
+  login: (email: string, password: string, expectedRole?: 'Admin' | 'Common') => Promise<void>
   updateCurrentUser: (partial: Partial<User>) => void
   logout: () => void
 }
@@ -42,12 +42,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsLoading(false)
   }, [])
 
-  const login = async (email: string, password: string) => {
+  const login = async (email: string, password: string, expectedRole?: 'Admin' | 'Common') => {
     const response = await authApi.login(email, password)
     // Backend may return role as: int (1=Admin, 0=Common), string "Admin"/"Common", or number as string "1"/"0"
     const roleValue = String(response.user.role)
     const isAdmin = roleValue === '1' || roleValue === 'Admin' || roleValue === 'admin'
     const roleString = isAdmin ? 'Admin' : 'Common'
+
+    if (expectedRole === 'Admin' && !isAdmin) {
+      throw new Error('Esta área de acesso é exclusiva para Administradores.')
+    }
+    if (expectedRole === 'Common' && isAdmin) {
+      throw new Error('Contas administrativas devem acessar pelo portal de login administrativo.')
+    }
+
     const userData: User = {
       id: response.user.id,
       fullName: response.user.fullName,

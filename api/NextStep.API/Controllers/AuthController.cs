@@ -126,7 +126,7 @@ public class AuthController : ControllerBase
 
         if (string.IsNullOrWhiteSpace(configuredKey))
         {
-            return StatusCode(503, new { message = "Chave mestra de recuperação (ADMIN_RECOVERY_KEY) não configurada no servidor." });
+            return StatusCode(503, new { message = "Recuperação administrativa não configurada no servidor." });
         }
 
         var providedBytes = Encoding.UTF8.GetBytes(request.RecoveryKey.Trim());
