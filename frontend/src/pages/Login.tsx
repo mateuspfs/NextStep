@@ -14,7 +14,11 @@ export default function Login() {
   const [infoMessage, setInfoMessage] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [showForgotModal, setShowForgotModal] = useState(false)
+  const [forgotTab, setForgotTab] = useState<'common' | 'admin'>('common')
   const [forgotEmail, setForgotEmail] = useState('')
+  const [adminRecoveryKey, setAdminRecoveryKey] = useState('')
+  const [adminNewPassword, setAdminNewPassword] = useState('')
+  const [adminConfirmPassword, setAdminConfirmPassword] = useState('')
   const [forgotError, setForgotError] = useState('')
   const [isSendingForgot, setIsSendingForgot] = useState(false)
 
@@ -141,67 +145,219 @@ export default function Login() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Informe seu e-mail corporativo abaixo. Uma solicitação de senha temporária será registrada para a Administração gerar sua nova senha.
-            </p>
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault()
-                if (isSendingForgot) return
-                setForgotError('')
-                setIsSendingForgot(true)
-                try {
-                  const res = await authApi.forgotPassword(forgotEmail.trim())
-                  setShowForgotModal(false)
-                  setInfoMessage(
-                    res.message ||
-                      `Solicitação de redefinição registrada para ${forgotEmail.trim()}. Um Administrador gerará sua nova senha temporária.`
-                  )
-                } catch (err) {
-                  setForgotError(
-                    err instanceof Error ? err.message : 'Erro ao solicitar redefinição de senha.'
-                  )
-                } finally {
-                  setIsSendingForgot(false)
-                }
-              }}
-              className="space-y-4"
-            >
-              {forgotError && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">
-                  {forgotError}
-                </div>
-              )}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">E-mail Corporativo</label>
-                <input
-                  type="email"
-                  required
-                  value={forgotEmail}
-                  onChange={(e) => setForgotEmail(e.target.value)}
-                  placeholder="colaborador@nextstep.com"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                />
-              </div>
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600">
-                <strong>Regras de Senha Padrão NextStep:</strong> Mínimo de 8 caracteres, contendo ao menos 1 letra maiúscula, 1 número e 1 caractere especial.
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setShowForgotModal(false)
+
+            {/* Alternância: Colaborador vs Recuperação Emergencial de Administrador */}
+            <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-lg">
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotTab('common')
+                  setForgotError('')
+                }}
+                className={`py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                  forgotTab === 'common' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Colaborador
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotTab('admin')
+                  setForgotError('')
+                }}
+                className={`py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                  forgotTab === 'admin' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Sou Administrador
+              </button>
+            </div>
+
+            {forgotTab === 'common' ? (
+              <>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Informe seu e-mail corporativo abaixo. Uma solicitação de senha temporária será registrada para a Administração gerar sua nova senha.
+                </p>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault()
+                    if (isSendingForgot) return
                     setForgotError('')
+                    setIsSendingForgot(true)
+                    try {
+                      const res = await authApi.forgotPassword(forgotEmail.trim())
+                      setShowForgotModal(false)
+                      setInfoMessage(
+                        res.message ||
+                          `Solicitação de redefinição registrada para ${forgotEmail.trim()}. Um Administrador gerará sua nova senha temporária.`
+                      )
+                    } catch (err) {
+                      setForgotError(
+                        err instanceof Error ? err.message : 'Erro ao solicitar redefinição de senha.'
+                      )
+                    } finally {
+                      setIsSendingForgot(false)
+                    }
                   }}
+                  className="space-y-4"
                 >
-                  Cancelar
-                </Button>
-                <Button type="submit" disabled={isSendingForgot}>
-                  {isSendingForgot ? 'Enviando...' : 'Solicitar Redefinição'}
-                </Button>
-              </div>
-            </form>
+                  {forgotError && (
+                    <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">
+                      {forgotError}
+                    </div>
+                  )}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">E-mail Corporativo</label>
+                    <input
+                      type="email"
+                      required
+                      value={forgotEmail}
+                      onChange={(e) => setForgotEmail(e.target.value)}
+                      placeholder="colaborador@nextstep.com"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600">
+                    <strong>Regras de Senha Padrão NextStep:</strong> Mínimo de 8 caracteres, contendo ao menos 1 letra maiúscula, 1 número e 1 caractere especial.
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setShowForgotModal(false)
+                        setForgotError('')
+                      }}
+                    >
+                      Cancelar
+                    </Button>
+                    <Button type="submit" disabled={isSendingForgot}>
+                      {isSendingForgot ? 'Enviando...' : 'Solicitar Redefinição'}
+                    </Button>
+                  </div>
+                </form>
+              </>
+            ) : (
+              <>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  <strong>Recuperação Emergencial de ADM:</strong> utilize a <strong>Chave Mestra de Recuperação</strong> configurada no servidor (<code>ADMIN_RECOVERY_KEY</code>) para redefinir a senha administrativa imediatamente.
+                </p>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault()
+                    if (isSendingForgot) return
+                    setForgotError('')
+
+                    if (
+                      adminNewPassword.length < 8 ||
+                      !/[A-Z]/.test(adminNewPassword) ||
+                      !/[0-9]/.test(adminNewPassword) ||
+                      !/[^A-Za-z0-9]/.test(adminNewPassword)
+                    ) {
+                      setForgotError(
+                        'A nova senha deve ter no mínimo 8 caracteres, 1 letra maiúscula, 1 número e 1 caractere especial.'
+                      )
+                      return
+                    }
+                    if (adminNewPassword !== adminConfirmPassword) {
+                      setForgotError('A confirmação da nova senha não confere.')
+                      return
+                    }
+
+                    setIsSendingForgot(true)
+                    try {
+                      const res = await authApi.adminRecovery({
+                        email: forgotEmail.trim(),
+                        recoveryKey: adminRecoveryKey.trim(),
+                        newPassword: adminNewPassword,
+                      })
+                      setShowForgotModal(false)
+                      setAdminRecoveryKey('')
+                      setAdminNewPassword('')
+                      setAdminConfirmPassword('')
+                      setInfoMessage(res.message || 'Senha do Administrador redefinida com sucesso!')
+                    } catch (err) {
+                      setForgotError(
+                        err instanceof Error ? err.message : 'Erro ao redefinir senha do Administrador.'
+                      )
+                    } finally {
+                      setIsSendingForgot(false)
+                    }
+                  }}
+                  className="space-y-3"
+                >
+                  {forgotError && (
+                    <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">
+                      {forgotError}
+                    </div>
+                  )}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">E-mail do Administrador</label>
+                    <input
+                      type="email"
+                      required
+                      value={forgotEmail}
+                      onChange={(e) => setForgotEmail(e.target.value)}
+                      placeholder="admin@nextstep.com"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Chave Mestra de Recuperação *</label>
+                    <input
+                      type="password"
+                      required
+                      value={adminRecoveryKey}
+                      onChange={(e) => setAdminRecoveryKey(e.target.value)}
+                      placeholder="Informe a ADMIN_RECOVERY_KEY do servidor"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Nova Senha *</label>
+                      <input
+                        type="password"
+                        required
+                        minLength={8}
+                        value={adminNewPassword}
+                        onChange={(e) => setAdminNewPassword(e.target.value)}
+                        placeholder="Mín. 8 caracteres"
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Confirmar Senha *</label>
+                      <input
+                        type="password"
+                        required
+                        minLength={8}
+                        value={adminConfirmPassword}
+                        onChange={(e) => setAdminConfirmPassword(e.target.value)}
+                        placeholder="Repita a senha"
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setShowForgotModal(false)
+                        setForgotError('')
+                      }}
+                    >
+                      Cancelar
+                    </Button>
+                    <Button type="submit" disabled={isSendingForgot}>
+                      {isSendingForgot ? 'Redefinindo...' : 'Redefinir Senha ADM'}
+                    </Button>
+                  </div>
+                </form>
+              </>
+            )}
           </div>
         </div>
       )}

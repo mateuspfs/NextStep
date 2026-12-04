@@ -241,6 +241,11 @@ export const authApi = {
       method: 'POST',
       body: { email },
     }),
+  adminRecovery: (data: { email: string; recoveryKey: string; newPassword: string }) =>
+    apiRequest<{ message: string }>('/auth/admin-recovery', {
+      method: 'POST',
+      body: data,
+    }),
 }
 
 // Users
