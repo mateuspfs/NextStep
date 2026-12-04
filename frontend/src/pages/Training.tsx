@@ -15,7 +15,6 @@ import {
   XCircle,
   BarChart3,
   Calendar,
-  Search,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useUser } from '../contexts/UserContext'
@@ -298,7 +297,17 @@ export default function Training() {
       }
       return true
     })
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .sort((a, b) => {
+      const toMs = (raw?: string) => {
+        if (!raw) return 0
+        const s = raw.trim()
+        const hasTz = /([zZ]|[+-]\d{2}:?\d{2})$/.test(s)
+        const normalized = !hasTz && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s) ? `${s}Z` : s
+        const t = new Date(normalized).getTime()
+        return Number.isNaN(t) ? 0 : t
+      }
+      return toMs(b.createdAt) - toMs(a.createdAt)
+    })
 
   if (userLoading) {
     return (
@@ -326,27 +335,33 @@ export default function Training() {
               : 'Aprimore suas competências, realize quizzes interativos e ganhe pontos de experiência.'}
           </p>
         </div>
-        {isAdmin && (
-          <button
-            type="button"
-            onClick={() => setShowAiGenerator((prev) => !prev)}
-            aria-expanded={showAiGenerator}
-            title={showAiGenerator ? 'Recolher Gerador de Treinamentos com IA' : 'Abrir Gerador de Treinamentos com IA'}
-            className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition-all duration-300 shadow-sm shrink-0 ${
-              showAiGenerator
-                ? 'bg-blue-600 text-white border-blue-600 shadow-blue-200'
-                : 'bg-white text-slate-700 border-slate-200 hover:border-blue-400 hover:text-blue-600'
-            }`}
-          >
-            <Search
-              className={`w-4 h-4 transition-transform duration-300 ${
-                showAiGenerator ? 'rotate-90 scale-110' : ''
-              }`}
-            />
-            <span>{showAiGenerator ? 'Fechar Gerador IA' : 'Gerador IA'}</span>
-          </button>
-        )}
       </div>
+
+      {/* Botão Flutuante Animado (Lâmpada Azul) que expande "Gerar Atividade com IA" ao passar o mouse */}
+      {isAdmin && (
+        <button
+          type="button"
+          onClick={() => {
+            setShowAiGenerator((prev) => {
+              const next = !prev
+              if (next) {
+                const mainEl = document.querySelector('main')
+                if (mainEl) mainEl.scrollTo({ top: 0, behavior: 'smooth' })
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }
+              return next
+            })
+          }}
+          aria-expanded={showAiGenerator}
+          aria-label="Gerar Atividade com IA"
+          className="fixed bottom-6 right-6 z-40 group animate-float-gentle inline-flex items-center justify-center h-14 px-4 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-xl shadow-blue-600/40 ring-4 ring-blue-500/20 transition-all duration-300 cursor-pointer"
+        >
+          <Lightbulb className="w-6 h-6 shrink-0 transition-transform duration-300 group-hover:rotate-12 group-hover:scale-110" />
+          <span className="max-w-0 opacity-0 overflow-hidden whitespace-nowrap text-sm font-bold transition-all duration-300 ease-out group-hover:max-w-[220px] group-hover:opacity-100 group-hover:ml-2.5">
+            {showAiGenerator ? 'Fechar Gerador IA' : 'Gerar Atividade com IA'}
+          </span>
+        </button>
+      )}
 
       {/* Painel Retrátil Animado na Própria Página: Gerador de Treinamentos com IA (Apenas Admin) */}
       {isAdmin && (
@@ -483,7 +498,7 @@ export default function Training() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
               <div>
                 <h3 className="text-lg font-semibold text-slate-900">
-                  {isAdmin ? 'Todas as Atividades Cadastradas (Ordem Alfabética)' : 'Atividades Vinculadas'}
+                  {isAdmin ? 'Todas as Atividades Cadastradas (Mais Recentes Primeiro)' : 'Atividades Vinculadas'}
                 </h3>
                 <p className="text-xs text-slate-500">
                   Container com rolagem interna • Filtre por categoria, tipo ou nível técnico

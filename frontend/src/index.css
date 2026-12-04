@@ -52,3 +52,20 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+@keyframes float-gentle {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-float-gentle {
+  animation: float-gentle 2.8s ease-in-out infinite;
+}
+
+.animate-float-gentle:hover {
+  animation-play-state: paused;
+}
