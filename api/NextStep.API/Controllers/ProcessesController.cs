@@ -129,34 +129,28 @@ public class ProcessesController : ControllerBase
     [AllowAnonymous]
     public async Task<IActionResult> GetDashboardConfig()
     {
-        string? featuredProcessId = null;
+        var config = await _context.DashboardConfigs
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == 1);
+
         var mainProcessIds = new List<string>();
-
-        try
+        if (!string.IsNullOrWhiteSpace(config?.MainProcessIdsJson))
         {
-            var conn = _context.Database.GetDbConnection();
-            if (conn.State != System.Data.ConnectionState.Open)
-                await conn.OpenAsync();
-
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = @"SELECT ""FeaturedProcessId"", ""MainProcessIdsJson"" FROM ""DashboardConfigs"" WHERE ""Id"" = 1 LIMIT 1";
-            using var reader = await cmd.ExecuteReaderAsync();
-            if (await reader.ReadAsync())
+            try
             {
-                featuredProcessId = reader.IsDBNull(0) ? null : reader.GetString(0);
-                var json = reader.IsDBNull(1) ? null : reader.GetString(1);
-                if (!string.IsNullOrWhiteSpace(json))
-                {
-                    mainProcessIds = JsonSerializer.Deserialize<List<string>>(json) ?? new List<string>();
-                }
+                mainProcessIds = JsonSerializer.Deserialize<List<string>>(config.MainProcessIdsJson) ?? new List<string>();
+            }
+            catch
+            {
+                mainProcessIds = new List<string>();
             }
         }
-        catch
-        {
-            // Fallback vazio caso tabela ainda não tenha registro
-        }
 
-        return Ok(new { featuredProcessId, mainProcessIds });
+        return Ok(new
+        {
+            featuredProcessId = config?.FeaturedProcessId,
+            mainProcessIds
+        });
     }
 
     [HttpPut("dashboard-config")]
@@ -167,14 +161,26 @@ public class ProcessesController : ControllerBase
         var mainIds = (request.MainProcessIds ?? new List<string>()).Where(s => !string.IsNullOrWhiteSpace(s)).Take(5).ToList();
         var mainJson = JsonSerializer.Serialize(mainIds);
 
-        await _context.Database.ExecuteSqlRawAsync(@"
-            INSERT INTO ""DashboardConfigs"" (""Id"", ""FeaturedProcessId"", ""MainProcessIdsJson"", ""UpdatedAt"")
-            VALUES (1, {0}, {1}, CURRENT_TIMESTAMP)
-            ON CONFLICT (""Id"") DO UPDATE SET
-                ""FeaturedProcessId"" = EXCLUDED.""FeaturedProcessId"",
-                ""MainProcessIdsJson"" = EXCLUDED.""MainProcessIdsJson"",
-                ""UpdatedAt"" = CURRENT_TIMESTAMP;
-        ", featured ?? (object)DBNull.Value, mainJson);
+        var config = await _context.DashboardConfigs.FirstOrDefaultAsync(c => c.Id == 1);
+        if (config == null)
+        {
+            config = new DashboardConfig
+            {
+                Id = 1,
+                FeaturedProcessId = featured,
+                MainProcessIdsJson = mainJson,
+                UpdatedAt = DateTime.UtcNow
+            };
+            _context.DashboardConfigs.Add(config);
+        }
+        else
+        {
+            config.FeaturedProcessId = featured;
+            config.MainProcessIdsJson = mainJson;
+            config.UpdatedAt = DateTime.UtcNow;
+        }
+
+        await _context.SaveChangesAsync();
 
         return Ok(new { featuredProcessId = featured, mainProcessIds = mainIds });
     }

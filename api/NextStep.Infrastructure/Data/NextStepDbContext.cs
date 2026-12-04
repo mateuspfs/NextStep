@@ -34,6 +34,8 @@ public class NextStepDbContext : DbContext
     public DbSet<ForumComment> ForumComments { get; set; }
     public DbSet<ForumQuestionVote> ForumQuestionVotes { get; set; }
     public DbSet<KnownError> KnownErrors { get; set; }
+    public DbSet<DashboardConfig> DashboardConfigs { get; set; }
+    public DbSet<NotificationRead> NotificationReads { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -128,7 +130,7 @@ public class NextStepDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Action).HasMaxLength(100).IsRequired();
-            entity.Property(e => e.Details).HasMaxLength(1000);
+            entity.Property(e => e.Details).HasColumnType("text");
             entity.HasOne(e => e.User).WithMany(u => u.LearningLogs).HasForeignKey(e => e.UserId);
         });
 
@@ -282,6 +284,30 @@ public class NextStepDbContext : DbContext
             entity.Property(e => e.Solution).IsRequired();
             entity.Property(e => e.StepsToFixJson).IsRequired();
             entity.Property(e => e.Source).HasMaxLength(50).IsRequired();
+        });
+
+        // DashboardConfig configuration (singleton row Id = 1)
+        modelBuilder.Entity<DashboardConfig>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.FeaturedProcessId).HasColumnType("text");
+            entity.Property(e => e.MainProcessIdsJson).HasColumnType("text");
+            entity.Property(e => e.UpdatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+        });
+
+        // NotificationRead configuration
+        modelBuilder.Entity<NotificationRead>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.UserId, e.NotificationId }).IsUnique();
+            entity.Property(e => e.NotificationId).IsRequired();
+            entity.Property(e => e.IsRead).HasDefaultValue(true);
+            entity.Property(e => e.ReadAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.HasOne(e => e.User)
+                  .WithMany()
+                  .HasForeignKey(e => e.UserId)
+                  .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

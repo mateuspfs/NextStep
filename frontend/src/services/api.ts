@@ -15,7 +15,7 @@ const API_ORIGIN = API_BASE_URL.replace(/\/api$/, '')
 export function resolveMediaUrl(url?: string | null): string {
   if (!url) return ''
   const trimmed = url.trim()
-  if (!trimmed || trimmed === 'MUST_CHANGE_PWD') return ''
+  if (!trimmed) return ''
   if (
     trimmed.startsWith('http://') ||
     trimmed.startsWith('https://') ||

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Data;
 using System.Linq;
 using System.Security.Claims;
 using System.Text.Json;
@@ -25,48 +24,15 @@ public class NotificationsController : ControllerBase
         _context = context;
     }
 
-    private async Task EnsureNotificationReadsTableAsync()
-    {
-        await _context.Database.ExecuteSqlRawAsync(@"
-            CREATE TABLE IF NOT EXISTS ""NotificationReads"" (
-                ""Id"" uuid PRIMARY KEY,
-                ""UserId"" uuid NOT NULL,
-                ""NotificationId"" text NOT NULL,
-                ""IsRead"" boolean NOT NULL DEFAULT true,
-                ""ReadAt"" timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                UNIQUE (""UserId"", ""NotificationId"")
-            );");
-    }
-
     private async Task<HashSet<string>> GetReadNotificationIdsAsync(Guid userId)
     {
-        var readIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            await EnsureNotificationReadsTableAsync();
-            var conn = _context.Database.GetDbConnection();
-            if (conn.State != ConnectionState.Open)
-                await conn.OpenAsync();
+        var ids = await _context.NotificationReads
+            .AsNoTracking()
+            .Where(r => r.UserId == userId && r.IsRead)
+            .Select(r => r.NotificationId)
+            .ToListAsync();
 
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = @"SELECT ""NotificationId"" FROM ""NotificationReads"" WHERE ""UserId"" = @uid AND ""IsRead"" = true";
-            var p = cmd.CreateParameter();
-            p.ParameterName = "@uid";
-            p.Value = userId;
-            cmd.Parameters.Add(p);
-
-            using var reader = await cmd.ExecuteReaderAsync();
-            while (await reader.ReadAsync())
-            {
-                if (!reader.IsDBNull(0))
-                    readIds.Add(reader.GetString(0));
-            }
-        }
-        catch
-        {
-            // ignore if table not ready
-        }
-        return readIds;
+        return new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
     }
 
     private static DateTime AsUtc(DateTime dt)
@@ -374,7 +340,6 @@ public class NotificationsController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.NotificationId))
             return BadRequest(new { message = "NotificationId é obrigatório." });
 
-        await EnsureNotificationReadsTableAsync();
         await UpsertReadAsync(userId, request.NotificationId.Trim());
         return Ok(new { id = request.NotificationId.Trim(), isRead = true });
     }
@@ -386,7 +351,6 @@ public class NotificationsController : ControllerBase
         if (!Guid.TryParse(userIdStr, out var userId))
             return Unauthorized();
 
-        await EnsureNotificationReadsTableAsync();
         var ids = (request.NotificationIds ?? new List<string>())
             .Where(s => !string.IsNullOrWhiteSpace(s))
             .Select(s => s.Trim())
@@ -403,22 +367,27 @@ public class NotificationsController : ControllerBase
 
     private async Task UpsertReadAsync(Guid userId, string notificationId)
     {
-        var conn = _context.Database.GetDbConnection();
-        if (conn.State != ConnectionState.Open)
-            await conn.OpenAsync();
+        var existing = await _context.NotificationReads
+            .FirstOrDefaultAsync(r => r.UserId == userId && r.NotificationId == notificationId);
 
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = @"
-            INSERT INTO ""NotificationReads"" (""Id"", ""UserId"", ""NotificationId"", ""IsRead"", ""ReadAt"")
-            VALUES (@id, @uid, @nid, true, CURRENT_TIMESTAMP)
-            ON CONFLICT (""UserId"", ""NotificationId"")
-            DO UPDATE SET ""IsRead"" = true, ""ReadAt"" = CURRENT_TIMESTAMP";
+        if (existing == null)
+        {
+            _context.NotificationReads.Add(new NotificationRead
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                NotificationId = notificationId,
+                IsRead = true,
+                ReadAt = DateTime.UtcNow
+            });
+        }
+        else
+        {
+            existing.IsRead = true;
+            existing.ReadAt = DateTime.UtcNow;
+        }
 
-        var pId = cmd.CreateParameter(); pId.ParameterName = "@id"; pId.Value = Guid.NewGuid(); cmd.Parameters.Add(pId);
-        var pUid = cmd.CreateParameter(); pUid.ParameterName = "@uid"; pUid.Value = userId; cmd.Parameters.Add(pUid);
-        var pNid = cmd.CreateParameter(); pNid.ParameterName = "@nid"; pNid.Value = notificationId; cmd.Parameters.Add(pNid);
-
-        await cmd.ExecuteNonQueryAsync();
+        await _context.SaveChangesAsync();
     }
 
     private class NotificationResponseItem

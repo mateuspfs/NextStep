@@ -150,29 +150,7 @@ try
     {
         try
         {
-            await context.Database.EnsureCreatedAsync();
-            await context.Database.ExecuteSqlRawAsync(@"
-                ALTER TABLE ""Users"" ADD COLUMN IF NOT EXISTS ""MustChangePassword"" boolean NOT NULL DEFAULT false;
-                ALTER TABLE ""Users"" ADD COLUMN IF NOT EXISTS ""PasswordResetRequested"" boolean NOT NULL DEFAULT false;
-                ALTER TABLE ""Users"" ADD COLUMN IF NOT EXISTS ""PasswordResetRequestedAt"" timestamp without time zone NULL;
-                ALTER TABLE ""Processes"" ADD COLUMN IF NOT EXISTS ""RejectionReason"" text NULL;
-                ALTER TABLE ""Contents"" ADD COLUMN IF NOT EXISTS ""RejectionReason"" text NULL;
-                CREATE TABLE IF NOT EXISTS ""DashboardConfigs"" (
-                    ""Id"" integer PRIMARY KEY,
-                    ""FeaturedProcessId"" text NULL,
-                    ""MainProcessIdsJson"" text NULL,
-                    ""UpdatedAt"" timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
-                );
-                CREATE TABLE IF NOT EXISTS ""NotificationReads"" (
-                    ""Id"" uuid PRIMARY KEY,
-                    ""UserId"" uuid NOT NULL,
-                    ""NotificationId"" text NOT NULL,
-                    ""IsRead"" boolean NOT NULL DEFAULT true,
-                    ""ReadAt"" timestamp without time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    UNIQUE (""UserId"", ""NotificationId"")
-                );
-                UPDATE ""Users"" SET ""MustChangePassword"" = true, ""PhotoUrl"" = NULL WHERE ""PhotoUrl"" = 'MUST_CHANGE_PWD';
-            ");
+            await context.Database.MigrateAsync();
             await DbSeeder.SeedDataOnlyAsync(context);
             app.Logger.LogInformation("Banco de dados PostgreSQL inicializado e populado com sucesso na tentativa {Attempt}!", attempt);
             break;
