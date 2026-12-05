@@ -145,6 +145,34 @@ export default function UsersManagement() {
   const [isGeneratingTeamInsight, setIsGeneratingTeamInsight] = useState(false)
   const [insightSearch, setInsightSearch] = useState('')
   const [insightPage, setInsightPage] = useState(1)
+  const [expandedInsightIds, setExpandedInsightIds] = useState<Record<string, boolean>>({})
+  const [isGeneratingProfileInsight, setIsGeneratingProfileInsight] = useState(false)
+  const [userProfileInsightMap, setUserProfileInsightMap] = useState<
+    Record<
+      string,
+      {
+        insight: string
+        usedGemini: boolean
+        summary: {
+          rankPosition: number
+          totalRankedUsers: number
+          nexPoints: number
+          currentStreak: number
+          longestStreak: number
+          activeDaysLast30: number
+          forumQuestionsCount: number
+          forumCommentsCount: number
+          forumSolutionsCount: number
+          approvedProcessesCount: number
+          approvedContentsCount: number
+          approvedReviewsCount: number
+          badgesCount: number
+          recentActivitiesCount: number
+          averageRecentScore: number
+        }
+      }
+    >
+  >({})
   const INSIGHTS_PER_PAGE = 4
 
   // User Create / Edit Modal
@@ -484,6 +512,49 @@ export default function UsersManagement() {
         type: 'error',
         subtitle: err instanceof Error ? err.message : 'Tente novamente.',
       })
+    }
+  }
+
+  const handleGenerateUserProfileInsight = async (u: User) => {
+    if (isGeneratingProfileInsight) return
+    setIsGeneratingProfileInsight(true)
+    try {
+      const res = await quizzesApi.generateUserProfileInsight(u.id, token || undefined)
+      setUserProfileInsightMap((prev) => ({
+        ...prev,
+        [u.id]: {
+          insight: res.insight,
+          usedGemini: res.usedGemini,
+          summary: res.summary,
+        },
+      }))
+
+      const updatedList = saveActivityInsight({
+        id: `ins-360-${Date.now()}`,
+        activityTitle: `Análise 360° Completa — ${u.fullName}`,
+        userId: u.id,
+        userName: u.fullName,
+        category: 'Desempenho Geral (360°)',
+        insightText: res.insight,
+        wrongQuestionsSummary:
+          res.wrongQuestionsSummary && res.wrongQuestionsSummary.length > 0
+            ? res.wrongQuestionsSummary
+            : [],
+        wrongQaItems: res.wrongQaItems || [],
+        createdAt: new Date().toISOString(),
+      })
+      setSavedInsightsList(updatedList)
+      showToast(
+        res.usedGemini ? 'Análise 360° gerada com Gemini IA!' : 'Análise 360° gerada!',
+        {
+          type: 'success',
+          subtitle: `Diagnóstico completo de ${u.fullName} salvo na aba Insights.`,
+        }
+      )
+    } catch {
+      showToast('Erro ao gerar análise 360° do colaborador.', { type: 'error' })
+    } finally {
+      setIsGeneratingProfileInsight(false)
     }
   }
 
@@ -848,13 +919,23 @@ export default function UsersManagement() {
                 </Card>
               ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  {paginatedInsights.map((ins) => (
-                    <Card key={ins.id} className="p-5 flex flex-col justify-between gap-3 border-l-4 border-l-purple-600">
+                  {paginatedInsights.map((ins) => {
+                    const isExpanded = Boolean(expandedInsightIds[ins.id])
+                    const isLong = ins.insightText.length > 280 || ins.insightText.split('\n').length > 4
+                    const is360 = ins.activityTitle.startsWith('Análise 360°')
+                    return (
+                    <Card
+                      key={ins.id}
+                      className={`p-5 flex flex-col justify-between gap-3 border-l-4 ${
+                        is360 ? 'border-l-indigo-600' : 'border-l-purple-600'
+                      }`}
+                    >
                       <div className="space-y-3">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <Badge variant="info">{ins.userName || 'Equipe Geral'}</Badge>
+                              {is360 && <Badge variant="success">Análise 360°</Badge>}
                               <span className="text-[11px] text-slate-400 inline-flex items-center gap-1">
                                 <Calendar className="w-3 h-3" /> {formatBrazilDateTime(ins.createdAt)}
                               </span>
@@ -877,8 +958,21 @@ export default function UsersManagement() {
                           </button>
                         </div>
 
-                        <div className="p-3 rounded-xl bg-purple-50/70 border border-purple-200 text-xs text-slate-800 leading-relaxed">
-                          {ins.insightText}
+                        <div className="p-3.5 rounded-xl bg-purple-50/70 border border-purple-200 text-xs text-slate-800 leading-relaxed space-y-2">
+                          <div className={`whitespace-pre-line ${!isExpanded && isLong ? 'line-clamp-5' : ''}`}>
+                            {ins.insightText}
+                          </div>
+                          {isLong && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedInsightIds((prev) => ({ ...prev, [ins.id]: !isExpanded }))
+                              }
+                              className="text-[11px] font-bold text-purple-700 hover:text-purple-900 hover:underline"
+                            >
+                              {isExpanded ? 'Recolher diagnóstico ▲' : 'Ler diagnóstico completo ▼'}
+                            </button>
+                          )}
                         </div>
 
                         {ins.wrongQuestionsSummary.length > 0 && (
@@ -901,7 +995,8 @@ export default function UsersManagement() {
                         </Button>
                       </div>
                     </Card>
-                  ))}
+                    )
+                  })}
                 </div>
               )}
 
@@ -1009,6 +1104,96 @@ export default function UsersManagement() {
                   <p className="text-[11px] text-slate-500">Processos Publ.</p>
                 </div>
               </div>
+
+              {/* Análise 360° Completa do Colaborador (5 últimas atividades + Fórum + Frequência + Ranking) */}
+              {normalizeRole(u.role) !== 'Admin' && (() => {
+                const profileReport = userProfileInsightMap[u.id]
+                return (
+                  <div className="p-4 rounded-xl bg-gradient-to-br from-indigo-50 via-purple-50 to-white border border-indigo-200 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-bold text-indigo-950 flex items-center gap-1.5">
+                          <Brain className="w-4 h-4 text-indigo-600" /> Insight Completo 360° do Colaborador (IA)
+                        </h4>
+                        <p className="text-[11px] text-indigo-800/80">
+                          Analisa as 5 últimas atividades, posição no ranking, frequência/ofensiva, colaboração no Fórum e contribuições na plataforma.
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        disabled={isGeneratingProfileInsight}
+                        onClick={() => handleGenerateUserProfileInsight(u)}
+                        className="shrink-0"
+                      >
+                        {isGeneratingProfileInsight ? (
+                          'Analisando Perfil...'
+                        ) : (
+                          <>
+                            <Sparkles className="w-3.5 h-3.5 mr-1.5" /> Gerar Insight 360°
+                          </>
+                        )}
+                      </Button>
+                    </div>
+
+                    {profileReport && (
+                      <div className="space-y-3 pt-2 border-t border-indigo-200/70">
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
+                          <div className="p-2 rounded-lg bg-white border border-indigo-100">
+                            <p className="text-xs font-extrabold text-indigo-700">
+                              {profileReport.summary.rankPosition > 0
+                                ? `#${profileReport.summary.rankPosition}/${profileReport.summary.totalRankedUsers}`
+                                : '-'}
+                            </p>
+                            <p className="text-[10px] text-slate-500">Ranking</p>
+                          </div>
+                          <div className="p-2 rounded-lg bg-white border border-indigo-100">
+                            <p className="text-xs font-extrabold text-emerald-700">
+                              {profileReport.summary.averageRecentScore}% ({profileReport.summary.recentActivitiesCount})
+                            </p>
+                            <p className="text-[10px] text-slate-500">Média 5 Últimas</p>
+                          </div>
+                          <div className="p-2 rounded-lg bg-white border border-indigo-100">
+                            <p className="text-xs font-extrabold text-orange-600">
+                              {profileReport.summary.currentStreak}d (máx {profileReport.summary.longestStreak}d)
+                            </p>
+                            <p className="text-[10px] text-slate-500">Ofensiva</p>
+                          </div>
+                          <div className="p-2 rounded-lg bg-white border border-indigo-100">
+                            <p className="text-xs font-extrabold text-blue-700">
+                              {profileReport.summary.activeDaysLast30} dias
+                            </p>
+                            <p className="text-[10px] text-slate-500">Ativo (30d)</p>
+                          </div>
+                          <div className="p-2 rounded-lg bg-white border border-indigo-100">
+                            <p className="text-xs font-extrabold text-purple-700">
+                              {profileReport.summary.forumQuestionsCount}P / {profileReport.summary.forumCommentsCount}R
+                            </p>
+                            <p className="text-[10px] text-slate-500">Fórum</p>
+                          </div>
+                        </div>
+
+                        <div className="p-3.5 rounded-xl bg-white border border-indigo-200 text-xs text-slate-800 leading-relaxed whitespace-pre-line max-h-64 overflow-y-auto">
+                          {profileReport.insight}
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px] text-indigo-700">
+                          <span>Diagnóstico salvo automaticamente na aba Insights de IA.</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedUserDetails(null)
+                              setActiveTab('insights')
+                            }}
+                            className="font-bold hover:underline"
+                          >
+                            Ver na aba Insights →
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
 
               {/* Atividades Respondidas */}
               <div className="space-y-3">

@@ -279,8 +279,11 @@ public class GeminiAiService : IGeminiAiService
 
         var insightSystemInstruction =
             "Você é um tutor corporativo e especialista em análise pedagógica da plataforma NextStep. " +
-            "Escreva um diagnóstico objetivo em Português do Brasil (3 a 5 frases, sem markdown pesado) destacando os pontos fortes do colaborador, " +
-            "as lacunas técnicas encontradas nas questões incorretas e uma recomendação prática de reforço.";
+            "Escreva um diagnóstico completo, bem estruturado e aprofundado em Português do Brasil (3 parágrafos claros, sem símbolos de markdown como ** ou ###). " +
+            "Organize em 3 blocos separados por linha em branco:\n" +
+            "1) Pontos Fortes e Domínio Demonstrado: analise o que o colaborador acertou e demonstrou dominar.\n" +
+            "2) Lacunas Técnicas Identificadas: explique detalhadamente os erros cometidos e por que esses conceitos são críticos na operação.\n" +
+            "3) Recomendações e Plano de Reforço: sugira ações práticas de estudo, revisão na Base de Conhecimento e próximos passos.";
         var insightInput = sb.ToString();
 
         var payload = new
@@ -292,6 +295,38 @@ public class GeminiAiService : IGeminiAiService
         };
 
         var outputText = await CallGeminiAsync(payload, insightSystemInstruction, insightInput, expectJson: false);
+        return string.IsNullOrWhiteSpace(outputText) ? null : outputText.Trim();
+    }
+
+    public async Task<string?> GenerateUserProfileInsightAsync(
+        string userName,
+        string fullProfileContext)
+    {
+        if (!IsConfigured)
+            return null;
+
+        var systemInstruction =
+            "Você é um especialista sênior em People Analytics, Treinamento Corporativo e Gestão do Conhecimento da plataforma NextStep. " +
+            "Gere uma análise 360° completa e executiva do colaborador em Português do Brasil, baseada exclusivamente nos dados reais fornecidos. " +
+            "Não use marcações markdown brutas (sem **, sem ###, sem tabelas markdown). Use blocos claros separados por linha em branco com títulos curtos seguidos de dois-pontos:\n" +
+            "Resumo Executivo:\n" +
+            "Desempenho nas Últimas 5 Atividades:\n" +
+            "Engajamento, Frequência e Ranking:\n" +
+            "Colaboração no Fórum e Contribuições:\n" +
+            "Pontos de Atenção e Plano de Desenvolvimento:\n" +
+            "Seja detalhado, objetivo, construtivo e cite números reais, atividades e lacunas encontradas.";
+
+        var userPrompt = $"Colaborador avaliado: {userName}\n\n{fullProfileContext}";
+
+        var payload = new
+        {
+            model = _model,
+            system_instruction = systemInstruction,
+            input = userPrompt,
+            store = false
+        };
+
+        var outputText = await CallGeminiAsync(payload, systemInstruction, userPrompt, expectJson: false);
         return string.IsNullOrWhiteSpace(outputText) ? null : outputText.Trim();
     }
 

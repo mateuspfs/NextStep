@@ -586,6 +586,34 @@ export const quizzesApi = {
       body: data,
       token,
     }),
+  generateUserProfileInsight: (userId: string, token?: string) =>
+    apiRequest<{
+      insight: string
+      usedGemini: boolean
+      userName: string
+      summary: {
+        rankPosition: number
+        totalRankedUsers: number
+        nexPoints: number
+        currentStreak: number
+        longestStreak: number
+        activeDaysLast30: number
+        forumQuestionsCount: number
+        forumCommentsCount: number
+        forumSolutionsCount: number
+        approvedProcessesCount: number
+        approvedContentsCount: number
+        approvedReviewsCount: number
+        badgesCount: number
+        recentActivitiesCount: number
+        averageRecentScore: number
+      }
+      wrongQaItems: { question: string; correctAnswer: string }[]
+      wrongQuestionsSummary: string[]
+    }>(`/quizzes/generate-user-profile-insight/${userId}`, {
+      method: 'POST',
+      token,
+    }),
 }
 
 // Processes

@@ -42,6 +42,10 @@ public interface IGeminiAiService
         string score,
         List<InsightQuestionAnswerDto> qaList);
 
+    Task<string?> GenerateUserProfileInsightAsync(
+        string userName,
+        string fullProfileContext);
+
     Task<string?> GenerateBadgeSqlAsync(
         string badgeName,
         string ruleDescription,

@@ -852,6 +852,188 @@ public class QuizzesController : ControllerBase
         });
     }
 
+    [HttpPost("generate-user-profile-insight/{userId:guid}")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> GenerateUserProfileInsight(Guid userId)
+    {
+        var user = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+        if (user == null)
+            return NotFound(new { message = "Colaborador não encontrado." });
+
+        var stats = await _context.UserStats.AsNoTracking().FirstOrDefaultAsync(s => s.UserId == userId);
+
+        // Posição real no Ranking entre colaboradores comuns
+        var rankedUsers = await _context.Users
+            .AsNoTracking()
+            .Where(u => u.Role == UserRole.Common)
+            .OrderByDescending(u => u.NexPoints)
+            .ThenBy(u => u.FullName)
+            .Select(u => u.Id)
+            .ToListAsync();
+
+        var rankPosition = rankedUsers.IndexOf(userId) + 1;
+        var totalRankedUsers = rankedUsers.Count;
+
+        // 5 últimas atividades respondidas (LearningLogs QUIZ_XP_*)
+        var recentQuizLogs = await _context.LearningLogs
+            .AsNoTracking()
+            .Where(l => l.UserId == userId &&
+                        (l.Action == "QUIZ_XP_PENDING" || l.Action == "QUIZ_XP_APPROVED" || l.Action == "QUIZ_XP_REJECTED"))
+            .OrderByDescending(l => l.CreatedAt)
+            .Take(5)
+            .ToListAsync();
+
+        var recentActivitiesSummary = new List<string>();
+        var allWrongQa = new List<(string Question, string CorrectAnswer, string ActivityTitle)>();
+        var recentScores = new List<int>();
+
+        foreach (var log in recentQuizLogs)
+        {
+            if (string.IsNullOrWhiteSpace(log.Details)) continue;
+            try
+            {
+                var doc = JsonSerializer.Deserialize<JsonElement>(log.Details);
+                var qTitle = doc.TryGetProperty("quizTitle", out var qtEl) ? (qtEl.GetString() ?? "Atividade") : "Atividade";
+                var pct = doc.TryGetProperty("scorePercentage", out var spEl) ? spEl.GetInt32() : 0;
+                var cc = doc.TryGetProperty("correctCount", out var ccEl) ? ccEl.GetInt32() : 0;
+                var tq = doc.TryGetProperty("totalQuestions", out var tqEl) ? tqEl.GetInt32() : 0;
+                recentScores.Add(pct);
+                recentActivitiesSummary.Add($"- {qTitle} ({log.CreatedAt:dd/MM/yyyy}): {pct}% ({cc}/{tq} acertos)");
+
+                if (doc.TryGetProperty("qaList", out var qaEl) && qaEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in qaEl.EnumerateArray())
+                    {
+                        var isCorrect = item.TryGetProperty("isCorrect", out var icProp) && icProp.GetBoolean();
+                        if (isCorrect) continue;
+                        var qText = item.TryGetProperty("questionText", out var qtp)
+                            ? qtp.GetString()
+                            : (item.TryGetProperty("question", out var qp) ? qp.GetString() : null);
+                        var correctAns = item.TryGetProperty("correctAnswer", out var cap) ? (cap.GetString() ?? "") : "";
+                        if (!string.IsNullOrWhiteSpace(qText))
+                        {
+                            allWrongQa.Add((qText.Trim(), correctAns.Trim(), qTitle));
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        var avgRecentScore = recentScores.Count > 0 ? (int)Math.Round(recentScores.Average()) : 0;
+
+        // Frequência / Atividade nos últimos 30 dias
+        var cutoff30d = DateTime.UtcNow.AddDays(-30);
+        var logsLast30 = await _context.LearningLogs
+            .AsNoTracking()
+            .Where(l => l.UserId == userId && l.CreatedAt >= cutoff30d)
+            .Select(l => l.CreatedAt)
+            .ToListAsync();
+        var activeDaysLast30 = logsLast30.Select(d => d.Date).Distinct().Count();
+
+        // Colaboração no Fórum
+        var forumQuestionsCount = await _context.ForumQuestions.AsNoTracking().CountAsync(q => q.AuthorId == userId);
+        var forumComments = await _context.ForumComments
+            .AsNoTracking()
+            .Where(c => c.AuthorId == userId)
+            .Select(c => new { c.IsSolution, c.Votes })
+            .ToListAsync();
+        var forumCommentsCount = forumComments.Count;
+        var forumSolutionsCount = forumComments.Count(c => c.IsSolution);
+        var forumVotesReceived = forumComments.Sum(c => c.Votes);
+
+        // Contribuições na Base de Conhecimento, Processos e Emblemas
+        var approvedProcessesCount = await _context.Processes.AsNoTracking().CountAsync(p => p.AuthorId == userId && p.Status == ProcessStatus.Approved);
+        var approvedContentsCount = await _context.Contents.AsNoTracking().CountAsync(c => c.AuthorId == userId && c.Status == ContentStatus.Approved);
+        var approvedReviewsCount = await _context.LearningLogs.AsNoTracking().CountAsync(l => l.UserId == userId && l.Action == "PROCESS_REVIEW_APPROVED");
+        var badgesCount = await _context.UserBadges.AsNoTracking().CountAsync(ub => ub.UserId == userId);
+
+        var currentStreak = stats?.CurrentStreak ?? 0;
+        var longestStreak = stats?.LongestStreak ?? 0;
+        var activitiesCompleted = stats?.ActivitiesCompleted ?? recentQuizLogs.Count;
+        var lastActivityDate = stats?.LastActivityDate ?? logsLast30.OrderByDescending(d => d).FirstOrDefault();
+
+        // Monta contexto estruturado completo para o Gemini
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine($"E-mail: {user.Email} | Conta criada em: {user.CreatedAt:dd/MM/yyyy}");
+        sb.AppendLine($"Gamificação e Ranking: {user.NexPoints} NexPoints | Posição no Ranking: {(rankPosition > 0 ? $"#{rankPosition} de {totalRankedUsers}" : "Não ranqueado")} | Emblemas conquistados: {badgesCount}");
+        sb.AppendLine($"Frequência e Constância: Ofensiva atual de {currentStreak} dia(s) (recorde: {longestStreak} dias) | Dias ativos nos últimos 30 dias: {activeDaysLast30} | Última atividade registrada: {(lastActivityDate != default ? lastActivityDate.ToString("dd/MM/yyyy") : "Sem registro recente")} | Total de atividades concluídas: {activitiesCompleted}");
+        sb.AppendLine($"Colaboração no Fórum: {forumQuestionsCount} tópico(s) aberto(s), {forumCommentsCount} resposta(s) publicada(s), {forumSolutionsCount} resposta(s) marcada(s) como solução, {forumVotesReceived} curtida(s) recebida(s).");
+        sb.AppendLine($"Contribuições de Conhecimento: {approvedProcessesCount} processo(s) homologado(s), {approvedContentsCount} conteúdo(s) aprovado(s) na Base de Conhecimento, {approvedReviewsCount} revisão(ões) de processo aprovada(s).");
+        sb.AppendLine();
+        sb.AppendLine($"Últimas {recentActivitiesSummary.Count} Atividades Respondidas (média recente: {avgRecentScore}%):");
+        if (recentActivitiesSummary.Count > 0)
+        {
+            foreach (var line in recentActivitiesSummary) sb.AppendLine(line);
+        }
+        else
+        {
+            sb.AppendLine("- Nenhuma atividade respondida registrada até o momento.");
+        }
+
+        if (allWrongQa.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("Principais questões erradas nas últimas 5 atividades:");
+            foreach (var w in allWrongQa.Take(8))
+            {
+                sb.AppendLine($"- [{w.ActivityTitle}] Pergunta: {w.Question}");
+                if (!string.IsNullOrWhiteSpace(w.CorrectAnswer))
+                {
+                    sb.AppendLine($"  Gabarito esperado: {w.CorrectAnswer}");
+                }
+            }
+        }
+
+        var geminiReport = await _geminiAiService.GenerateUserProfileInsightAsync(user.FullName, sb.ToString());
+        var usedGemini = !string.IsNullOrWhiteSpace(geminiReport);
+
+        var finalInsight = usedGemini
+            ? geminiReport!
+            : $"Resumo Executivo:\n{user.FullName} ocupa atualmente {(rankPosition > 0 ? $"a {rankPosition}ª posição entre {totalRankedUsers} colaboradores" : "posição fora do ranking")}, acumulando {user.NexPoints} NexPoints e {badgesCount} emblema(s) conquistado(s).\n\n" +
+              $"Desempenho nas Últimas 5 Atividades:\nForam analisadas {recentActivitiesSummary.Count} atividade(s) recente(s) com média de {avgRecentScore}% de aproveitamento" +
+              (allWrongQa.Count > 0 ? $", apresentando {allWrongQa.Count} questão(ões) incorreta(s) que merecem reforço dirigido (destaque para \"{allWrongQa[0].Question}\")." : ", demonstrando domínio consistente nos temas avaliados.") + "\n\n" +
+              $"Engajamento, Frequência e Ranking:\nOfensiva atual de {currentStreak} dia(s) (recorde de {longestStreak} dias), com {activeDaysLast30} dia(s) ativo(s) nos últimos 30 dias.\n\n" +
+              $"Colaboração no Fórum e Contribuições:\nRegistrou {forumQuestionsCount} dúvida(s) e {forumCommentsCount} resposta(s) no Fórum ({forumSolutionsCount} solução(ões) validada(s)), além de {approvedProcessesCount} processo(s) e {approvedContentsCount} conteúdo(s) aprovados na Base de Conhecimento.\n\n" +
+              $"Pontos de Atenção e Plano de Desenvolvimento:\n" +
+              (allWrongQa.Count > 0
+                  ? "Recomenda-se gerar uma atividade de reforço focada nos erros das últimas 5 avaliações e incentivar maior constância semanal."
+                  : "Manter o ritmo atual, incentivando atuação como mentor/multiplicador no Fórum e na documentação de novos processos.");
+
+        var distinctWrong = allWrongQa
+            .GroupBy(w => w.Question, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .Take(6)
+            .ToList();
+
+        return Ok(new
+        {
+            insight = finalInsight,
+            usedGemini,
+            userName = user.FullName,
+            summary = new
+            {
+                rankPosition,
+                totalRankedUsers,
+                nexPoints = user.NexPoints,
+                currentStreak,
+                longestStreak,
+                activeDaysLast30,
+                forumQuestionsCount,
+                forumCommentsCount,
+                forumSolutionsCount,
+                approvedProcessesCount,
+                approvedContentsCount,
+                approvedReviewsCount,
+                badgesCount,
+                recentActivitiesCount = recentActivitiesSummary.Count,
+                averageRecentScore = avgRecentScore
+            },
+            wrongQaItems = distinctWrong.Select(w => new { question = w.Question, correctAnswer = w.CorrectAnswer }).ToList(),
+            wrongQuestionsSummary = distinctWrong.Select(w => w.Question).ToList()
+        });
+    }
+
     [HttpPost("{id:guid}/submit")]
     [AllowAnonymous]
     public async Task<IActionResult> SubmitQuiz(Guid id, [FromBody] SubmitQuizAttemptRequest request)
