@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react'
+import { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from './AuthContext'
 import { statsApi, ranksApi, badgesApi, coursesApi, UserStats, UserRank, UserBadge, UserCourse } from '../services/api'
@@ -35,14 +35,25 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const [courses, setCourses] = useState<UserCourse[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [unlockedBadgeModal, setUnlockedBadgeModal] = useState<UserBadge | null>(null)
+  const seenBadgeIdsRef = useRef<Set<string>>(new Set())
+  const badgesInitializedRef = useRef<boolean>(false)
+  const lastXpRef = useRef<number | null>(null)
 
   const refreshStats = useCallback(async () => {
     if (!user || !token) return
     try {
       const data = await statsApi.getUserStats(user.id, token)
       setStats(data)
-      if (data && typeof data.totalXp === 'number' && user.nexPoints !== data.totalXp) {
-        updateCurrentUser({ nexPoints: data.totalXp })
+      if (data && typeof data.totalXp === 'number') {
+        const previousXp = lastXpRef.current
+        lastXpRef.current = data.totalXp
+        if (user.nexPoints !== data.totalXp) {
+          updateCurrentUser({ nexPoints: data.totalXp })
+        }
+        // Se o saldo de XP aumentou em tempo real (ex.: aprovação do ADM), já dispara avaliação de emblemas
+        if (previousXp !== null && data.totalXp > previousXp && user.role !== 'Admin') {
+          badgesApi.checkBadges(user.id, token).catch(() => {})
+        }
       }
     } catch (error) {
       console.error('Error fetching stats:', error)
@@ -59,24 +70,25 @@ export function UserProvider({ children }: { children: ReactNode }) {
     }
   }, [user, token])
 
-  const refreshBadges = useCallback(async () => {
-    if (!user || !token) return
-    try {
-      const data = await badgesApi.getUserBadges(user.id, token)
-      setBadges(data)
-    } catch (error) {
-      console.error('Error fetching badges:', error)
-    }
-  }, [user, token])
-
   const notifyAwardedBadges = useCallback(
     async (awardedBadges: UserBadge[]) => {
       if (!awardedBadges || awardedBadges.length === 0) return
-      await refreshBadges()
-      await refreshStats()
-      setUnlockedBadgeModal(awardedBadges[0])
-      awardedBadges.forEach((b) => {
-        showToast(`Emblema Atribuído: ${b.badgeName}`, {
+      const unseen = awardedBadges.filter((b) => !seenBadgeIdsRef.current.has(b.badgeId || b.id))
+      if (unseen.length === 0) return
+
+      unseen.forEach((b) => {
+        seenBadgeIdsRef.current.add(b.badgeId || b.id)
+      })
+
+      setBadges((prev) => {
+        const existingKeys = new Set(prev.map((p) => p.badgeId || p.id))
+        const toAdd = unseen.filter((u) => !existingKeys.has(u.badgeId || u.id))
+        return toAdd.length > 0 ? [...toAdd, ...prev] : prev
+      })
+
+      setUnlockedBadgeModal(unseen[0])
+      unseen.forEach((b) => {
+        showToast(`Emblema Conquistado: ${b.badgeName}`, {
           type: 'success',
           subtitle: b.badgeDescription || 'Você atingiu os requisitos e recebeu este emblema automaticamente!',
         })
@@ -87,8 +99,28 @@ export function UserProvider({ children }: { children: ReactNode }) {
         )
       })
     },
-    [refreshBadges, refreshStats]
+    []
   )
+
+  const refreshBadges = useCallback(async () => {
+    if (!user || !token) return
+    try {
+      const data = await badgesApi.getUserBadges(user.id, token)
+      setBadges(data)
+
+      if (!badgesInitializedRef.current) {
+        seenBadgeIdsRef.current = new Set(data.map((b) => b.badgeId || b.id))
+        badgesInitializedRef.current = true
+      } else if (user.role !== 'Admin') {
+        const newlyEarned = data.filter((b) => !seenBadgeIdsRef.current.has(b.badgeId || b.id))
+        if (newlyEarned.length > 0) {
+          await notifyAwardedBadges(newlyEarned)
+        }
+      }
+    } catch (error) {
+      console.error('Error fetching badges:', error)
+    }
+  }, [user, token, notifyAwardedBadges])
 
   const checkAndAwardBadges = useCallback(async () => {
     if (!user || !token || user.role === 'Admin') return []
@@ -123,12 +155,12 @@ export function UserProvider({ children }: { children: ReactNode }) {
     pollWorkerNotifications()
     const pollStatsAndBadges = async () => {
       if (document.visibilityState !== 'visible') return
-      await Promise.allSettled([refreshStats(), pollWorkerNotifications()])
+      await Promise.allSettled([refreshStats(), pollWorkerNotifications(), refreshBadges()])
     }
     const timer = window.setInterval(pollStatsAndBadges, 5000)
     const handleFocus = () => {
       if (document.visibilityState === 'visible') {
-        refreshStats()
+        pollStatsAndBadges()
       }
     }
     window.addEventListener('focus', handleFocus)
@@ -138,7 +170,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('focus', handleFocus)
       document.removeEventListener('visibilitychange', handleFocus)
     }
-  }, [isAuthenticated, user, token, notifyAwardedBadges, refreshStats])
+  }, [isAuthenticated, user, token, notifyAwardedBadges, refreshStats, refreshBadges])
 
   const refreshCourses = useCallback(async () => {
     if (!user || !token) return
@@ -187,6 +219,9 @@ export function UserProvider({ children }: { children: ReactNode }) {
       setBadges([])
       setCourses([])
       setUnlockedBadgeModal(null)
+      seenBadgeIdsRef.current = new Set()
+      badgesInitializedRef.current = false
+      lastXpRef.current = null
     }
   }, [isAuthenticated, user, refreshAll])
 

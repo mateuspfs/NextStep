@@ -1,5 +1,21 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
+import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react'
 import { authApi } from '../services/api'
+import { showToast } from '../utils/toast'
+
+function isJwtExpired(jwt: string): boolean {
+  try {
+    const parts = jwt.split('.')
+    if (parts.length !== 3) return true
+    const payloadJson = atob(parts[1].replace(/-/g, '+').replace(/_/g, '/'))
+    const payload = JSON.parse(payloadJson)
+    if (typeof payload.exp === 'number') {
+      return Date.now() >= payload.exp * 1000
+    }
+    return false
+  } catch {
+    return true
+  }
+}
 
 interface User {
   id: string
@@ -31,16 +47,62 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
+  const logout = useCallback(() => {
+    localStorage.removeItem(TOKEN_KEY)
+    localStorage.removeItem(USER_KEY)
+    setToken(null)
+    setUser(null)
+  }, [])
+
   useEffect(() => {
     const storedToken = localStorage.getItem(TOKEN_KEY)
     const storedUser = localStorage.getItem(USER_KEY)
 
     if (storedToken && storedUser) {
-      setToken(storedToken)
-      setUser(JSON.parse(storedUser))
+      if (isJwtExpired(storedToken)) {
+        localStorage.removeItem(TOKEN_KEY)
+        localStorage.removeItem(USER_KEY)
+      } else {
+        try {
+          setToken(storedToken)
+          setUser(JSON.parse(storedUser))
+        } catch {
+          localStorage.removeItem(TOKEN_KEY)
+          localStorage.removeItem(USER_KEY)
+        }
+      }
     }
     setIsLoading(false)
   }, [])
+
+  // Desconecta automaticamente e redireciona para o login se qualquer requisição autenticada retornar 401
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      const currentRawUser = localStorage.getItem(USER_KEY)
+      let targetLogin = '/login'
+      try {
+        const parsed = currentRawUser ? JSON.parse(currentRawUser) : null
+        if (parsed?.role === 'Admin') {
+          targetLogin = '/admin/login'
+        }
+      } catch {
+        // default /login
+      }
+
+      logout()
+      showToast('Sessão expirada ou token inválido', {
+        type: 'warning',
+        subtitle: 'Você foi desconectado por segurança. Faça login novamente.',
+      })
+
+      if (window.location.pathname !== '/login' && window.location.pathname !== '/admin/login') {
+        window.location.replace(targetLogin)
+      }
+    }
+
+    window.addEventListener('nextstep:unauthorized', handleUnauthorized)
+    return () => window.removeEventListener('nextstep:unauthorized', handleUnauthorized)
+  }, [logout])
 
   const login = async (email: string, password: string, expectedRole?: 'Admin' | 'Common') => {
     const response = await authApi.login(email, password)
@@ -80,13 +142,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.setItem(USER_KEY, JSON.stringify(updated))
       return updated
     })
-  }
-
-  const logout = () => {
-    localStorage.removeItem(TOKEN_KEY)
-    localStorage.removeItem(USER_KEY)
-    setToken(null)
-    setUser(null)
   }
 
   return (

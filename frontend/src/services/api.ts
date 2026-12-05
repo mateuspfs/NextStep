@@ -102,6 +102,8 @@ function parseApiErrorPayload(errorData: unknown, fallback: string): string {
   return fallback
 }
 
+let lastUnauthorizedEventAt = 0
+
 async function apiRequest<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, token, silentError = false } = options
   const upperMethod = method.toUpperCase()
@@ -160,6 +162,21 @@ async function apiRequest<T>(endpoint: string, options: RequestOptions = {}): Pr
       message: errorMessage,
       payload: rawPayload,
     })
+
+    const isAuthEndpoint =
+      endpoint.startsWith('/auth/login') ||
+      endpoint.startsWith('/auth/admin-login') ||
+      endpoint.startsWith('/auth/admin-recovery') ||
+      endpoint.startsWith('/auth/register')
+
+    if (response.status === 401 && token && !isAuthEndpoint) {
+      const now = Date.now()
+      if (now - lastUnauthorizedEventAt > 2000) {
+        lastUnauthorizedEventAt = now
+        window.dispatchEvent(new CustomEvent('nextstep:unauthorized'))
+      }
+      throw new Error('Sessão expirada ou inválida. Faça login novamente.')
+    }
 
     if (!silentError && isMutation) {
       showErrorToast(errorMessage, 'Ocorreu um erro')
