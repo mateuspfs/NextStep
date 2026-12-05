@@ -36,6 +36,8 @@ public class NextStepDbContext : DbContext
     public DbSet<KnownError> KnownErrors { get; set; }
     public DbSet<DashboardConfig> DashboardConfigs { get; set; }
     public DbSet<NotificationRead> NotificationReads { get; set; }
+    public DbSet<StoreProduct> StoreProducts { get; set; }
+    public DbSet<StoreRedemption> StoreRedemptions { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -308,6 +310,39 @@ public class NextStepDbContext : DbContext
                   .WithMany()
                   .HasForeignKey(e => e.UserId)
                   .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // StoreProduct configuration
+        modelBuilder.Entity<StoreProduct>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Title).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.Description).IsRequired();
+            entity.Property(e => e.ImageUrl).HasColumnType("text");
+            entity.Property(e => e.Category).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.Property(e => e.UpdatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+        });
+
+        // StoreRedemption configuration
+        modelBuilder.Entity<StoreRedemption>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ProductTitle).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.ProductDescription).HasColumnType("text");
+            entity.Property(e => e.ProductImageUrl).HasColumnType("text");
+            entity.Property(e => e.Status).HasConversion<int>();
+            entity.Property(e => e.RejectionReason).HasColumnType("text");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.Property(e => e.UpdatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.HasOne(e => e.User)
+                  .WithMany()
+                  .HasForeignKey(e => e.UserId)
+                  .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Product)
+                  .WithMany()
+                  .HasForeignKey(e => e.ProductId)
+                  .OnDelete(DeleteBehavior.SetNull);
         });
     }
 }

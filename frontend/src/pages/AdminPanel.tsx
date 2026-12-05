@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom'
-import { Users, GraduationCap, CheckCircle2, Tag } from 'lucide-react'
+import { Users, GraduationCap, CheckCircle2, Tag, Sparkles } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
-import { usersApi, caseStudiesApi, quizzesApi, categoriesApi, healthApi } from '../services/api'
+import { usersApi, caseStudiesApi, processesApi, quizzesApi, categoriesApi, storeApi, healthApi } from '../services/api'
 import { useApi } from '../hooks/useApi'
 import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
@@ -13,9 +13,21 @@ export default function AdminPanel() {
 
   const { data: users } = useApi(() => usersApi.getAll(token || undefined), [token])
   const { data: pendingCases } = useApi(() => caseStudiesApi.getPending(token || undefined), [token])
+  const { data: pendingProcesses } = useApi(() => processesApi.getPending(token || undefined), [token])
+  const { data: pendingReviews } = useApi(() => processesApi.getPendingReviews(token || undefined), [token])
+  const { data: pendingQuizXp } = useApi(() => quizzesApi.getPendingXp(token || undefined), [token])
+  const { data: storeRedemptions } = useApi(() => storeApi.getRedemptions(token || undefined), [token])
   const { data: quizzes } = useApi(() => quizzesApi.getAll(token || undefined), [token])
   const { data: categories } = useApi(() => categoriesApi.getAll(token || undefined), [token])
   const { data: health } = useApi(() => healthApi.check(), [token])
+
+  const pendingStoreCount = (storeRedemptions || []).filter((r) => r.status === 'Pending').length
+  const totalPendingApprovals =
+    (pendingCases?.length ?? 0) +
+    (pendingProcesses?.length ?? 0) +
+    (pendingReviews?.length ?? 0) +
+    (pendingQuizXp?.length ?? 0) +
+    pendingStoreCount
 
   return (
     <div className="space-y-6">
@@ -41,12 +53,16 @@ export default function AdminPanel() {
         <Card className="p-5 cursor-pointer hover:border-blue-300 transition-all" onClick={() => navigate('/admin/approvals')}>
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-slate-500 uppercase">Fila de Aprovação</span>
-            <Badge variant={(pendingCases?.length ?? 0) > 0 ? 'warning' : 'success'}>
-              {(pendingCases?.length ?? 0) > 0 ? 'Ação Necessária' : 'Em Dia'}
+            <Badge variant={totalPendingApprovals > 0 ? 'warning' : 'success'}>
+              {totalPendingApprovals > 0 ? 'Ação Necessária' : 'Em Dia'}
             </Badge>
           </div>
-          <p className="text-3xl font-bold text-slate-900">{pendingCases?.length ?? 0}</p>
-          <p className="text-xs text-amber-600 mt-1">Estudos de caso pendentes →</p>
+          <p className="text-3xl font-bold text-slate-900">{totalPendingApprovals}</p>
+          <p className="text-xs text-amber-600 mt-1">
+            {totalPendingApprovals === 1
+              ? '1 solicitação aguardando revisão →'
+              : `${totalPendingApprovals} solicitações aguardando revisão →`}
+          </p>
         </Card>
 
         <Card className="p-5 cursor-pointer hover:border-blue-300 transition-all" onClick={() => navigate('/training')}>
@@ -92,9 +108,39 @@ export default function AdminPanel() {
           <h3 className="text-lg font-bold text-slate-900">Status do Ecossistema NextStep</h3>
           <div className="space-y-2.5 text-sm">
             <div className="flex items-center justify-between p-2.5 bg-green-50 border border-green-200 rounded-lg">
-              <span className="text-green-900 font-medium">Banco de Dados RDS MySQL</span>
+              <span className="text-green-900 font-medium">Banco de Dados PostgreSQL</span>
               <Badge variant={health?.databaseConnected === false ? 'error' : 'success'}>
                 {health?.databaseConnected === false ? 'Indisponível' : 'Conectado'}
+              </Badge>
+            </div>
+            <div
+              className={`flex items-center justify-between p-2.5 rounded-lg border ${
+                health?.aiConfigured
+                  ? 'bg-indigo-50 border-indigo-200'
+                  : 'bg-amber-50 border-amber-200'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles
+                  className={`w-4 h-4 shrink-0 ${
+                    health?.aiConfigured ? 'text-indigo-600' : 'text-amber-600'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <span
+                    className={`font-medium block truncate ${
+                      health?.aiConfigured ? 'text-indigo-900' : 'text-amber-900'
+                    }`}
+                  >
+                    IA Integrada ({health?.aiProvider || 'Google Gemini'})
+                  </span>
+                  <span className="text-[11px] text-slate-500 block truncate">
+                    Modelo: {health?.aiModel || 'gemini-3.8-flash'}
+                  </span>
+                </div>
+              </div>
+              <Badge variant={health?.aiConfigured ? 'success' : 'warning'}>
+                {health?.aiConfigured ? health?.aiStatus || 'Online' : health?.aiStatus || 'Modo Fallback'}
               </Badge>
             </div>
             <div className="flex items-center justify-between p-2.5 bg-blue-50 border border-blue-200 rounded-lg">

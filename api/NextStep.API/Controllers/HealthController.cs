@@ -2,8 +2,9 @@ using System;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using NextStep.Application.Interfaces.Services;
 using NextStep.Infrastructure.Data;
-using NextStep.Infrastructure.Data.Seeders;
 
 namespace NextStep.API.Controllers;
 
@@ -12,15 +13,31 @@ namespace NextStep.API.Controllers;
 public class HealthController : ControllerBase
 {
     private readonly NextStepDbContext _db;
+    private readonly IGeminiAiService _geminiAiService;
+    private readonly IConfiguration _configuration;
 
-    public HealthController(NextStepDbContext db)
+    public HealthController(
+        NextStepDbContext db,
+        IGeminiAiService geminiAiService,
+        IConfiguration configuration)
     {
         _db = db;
+        _geminiAiService = geminiAiService;
+        _configuration = configuration;
     }
 
     [HttpGet]
     public async Task<IActionResult> Get()
     {
+        var aiModel = Environment.GetEnvironmentVariable("GEMINI_MODEL")
+                      ?? _configuration["Gemini:Model"];
+        if (string.IsNullOrWhiteSpace(aiModel))
+        {
+            aiModel = "gemini-3.8-flash";
+        }
+        var aiConfigured = _geminiAiService.IsConfigured;
+        var aiStatus = aiConfigured ? "Online" : "Modo Fallback";
+
         try
         {
             var canConnect = await _db.Database.CanConnectAsync();
@@ -30,6 +47,10 @@ public class HealthController : ControllerBase
                 status = "healthy",
                 databaseConnected = canConnect,
                 usersCount,
+                aiConfigured,
+                aiStatus,
+                aiProvider = "Google Gemini",
+                aiModel = aiModel.Trim(),
                 timestamp = DateTime.UtcNow
             });
         }
@@ -39,6 +60,10 @@ public class HealthController : ControllerBase
             {
                 status = "unhealthy",
                 databaseConnected = false,
+                aiConfigured,
+                aiStatus,
+                aiProvider = "Google Gemini",
+                aiModel = aiModel.Trim(),
                 error = ex.Message,
                 timestamp = DateTime.UtcNow
             });

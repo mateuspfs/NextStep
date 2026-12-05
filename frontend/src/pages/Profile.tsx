@@ -3,7 +3,23 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Trophy, Zap, Flame, Crown, CheckCircle2, Clock, RefreshCw } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useUser } from '../contexts/UserContext'
-import { badgesApi, ranksApi, caseStudiesApi, usersApi, resolveMediaUrl, Badge as BadgeType, LeaderboardEntry, Content, UserBadge } from '../services/api'
+import {
+  badgesApi,
+  ranksApi,
+  caseStudiesApi,
+  processesApi,
+  storeApi,
+  usersApi,
+  resolveMediaUrl,
+  formatBrazilDateTime,
+  Badge as BadgeType,
+  LeaderboardEntry,
+  Content,
+  ProcessDto,
+  ProcessReviewDto,
+  StoreRedemptionDto,
+  UserBadge,
+} from '../services/api'
 import { useApi } from '../hooks/useApi'
 import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
@@ -33,6 +49,78 @@ export default function Profile() {
   const { data: mySubmissions } = useApi<Content[]>(
     () => caseStudiesApi.getMySubmissions(token || undefined),
     [token]
+  )
+
+  const { data: myProcessSubmissions } = useApi<ProcessDto[]>(
+    () => processesApi.getMySubmissions(token || undefined),
+    [token]
+  )
+
+  const { data: myProcessReviews } = useApi<ProcessReviewDto[]>(
+    () => processesApi.getMyReviews(token || undefined),
+    [token]
+  )
+
+  const { data: myStoreRedemptions } = useApi<StoreRedemptionDto[]>(
+    () => storeApi.getRedemptions(token || undefined),
+    [token]
+  )
+
+  const [submissionStatusFilter, setSubmissionStatusFilter] = useState<'All' | 'Pending' | 'Approved' | 'Rejected'>('All')
+
+  const unifiedMySubmissions = [
+    ...(mySubmissions || []).map((c) => ({
+      id: `content-${c.id}`,
+      kind: c.type === 1 ? 'Artigo' : c.type === 2 ? 'Erro Comum' : 'Estudo de Caso',
+      title: c.title,
+      subtitle: c.subtitle || c.categoryName || 'Base de Conhecimento',
+      category: c.categoryName || 'Base de Conhecimento',
+      status: (c.status === 1 ? 'Approved' : c.status === 2 ? 'Rejected' : 'Pending') as 'Pending' | 'Approved' | 'Rejected',
+      rejectionReason: c.rejectionReason,
+      createdAt: c.createdAt,
+      targetPath: '/knowledge',
+      targetLabel: 'Ver na Base',
+    })),
+    ...(myProcessSubmissions || []).map((p) => ({
+      id: `proc-${p.id}`,
+      kind: 'Processo',
+      title: p.title,
+      subtitle: p.subtitle || 'Central de Processos',
+      category: p.category || 'Processos',
+      status: (p.rawStatus === 'Approved' ? 'Approved' : p.rawStatus === 'Rejected' ? 'Rejected' : 'Pending') as 'Pending' | 'Approved' | 'Rejected',
+      rejectionReason: p.rejectionReason,
+      createdAt: p.createdAt || new Date().toISOString(),
+      targetPath: '/processes',
+      targetLabel: 'Ver Processos',
+    })),
+    ...(myProcessReviews || []).map((r) => ({
+      id: `rev-${r.id}`,
+      kind: 'Revisão de Processo',
+      title: r.processTitle,
+      subtitle: `Revisão concluída (+${r.xpAmount || 25} NexP ao aprovar)`,
+      category: r.category || 'Processos',
+      status: (r.status === 'Approved' ? 'Approved' : r.status === 'Rejected' ? 'Rejected' : 'Pending') as 'Pending' | 'Approved' | 'Rejected',
+      rejectionReason: r.rejectionReason,
+      createdAt: r.createdAt,
+      targetPath: '/processes',
+      targetLabel: 'Ver Processos',
+    })),
+    ...(myStoreRedemptions || []).map((r) => ({
+      id: `store-${r.id}`,
+      kind: 'Resgate Loja NexP',
+      title: r.productTitle,
+      subtitle: `Custo: ${r.cost} NexPoints`,
+      category: 'Loja NexP',
+      status: r.status,
+      rejectionReason: r.rejectionReason,
+      createdAt: r.createdAt,
+      targetPath: '/nexp',
+      targetLabel: 'Ver Loja NexP',
+    })),
+  ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+
+  const filteredMySubmissions = unifiedMySubmissions.filter((item) =>
+    submissionStatusFilter === 'All' ? true : item.status === submissionStatusFilter
   )
 
   const isAdmin = user?.role === 'Admin'
@@ -230,12 +318,12 @@ export default function Profile() {
         {(isAdmin
           ? [
               { id: 'settings', label: 'Conta Administrativa & Preferências' },
-              { id: 'submissions', label: `Publicações do Admin (${mySubmissions?.length || 0})` },
+              { id: 'submissions', label: `Publicações do Admin (${unifiedMySubmissions.length})` },
             ]
           : [
               { id: 'overview', label: 'Visão Geral & Carreira' },
               { id: 'badges', label: `Conquistas (${userBadges.length})` },
-              { id: 'submissions', label: `Minhas Submissões (${mySubmissions?.length || 0})` },
+              { id: 'submissions', label: `Minhas Submissões (${unifiedMySubmissions.length})` },
               { id: 'settings', label: 'Conta & Preferências' },
             ]
         ).map((tab) => (
@@ -482,50 +570,69 @@ export default function Profile() {
       {/* Submissions Tab */}
       {activeTab === 'submissions' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 className="text-lg font-bold text-slate-900">Meus Estudos de Caso Submetidos</h3>
-              <p className="text-sm text-slate-500">Acompanhe o status de aprovação das suas contribuições na Base de Conhecimento.</p>
+              <h3 className="text-lg font-bold text-slate-900">Minhas Submissões e Solicitações</h3>
+              <p className="text-sm text-slate-500">
+                Acompanhe o status de aprovação dos seus conteúdos, processos, revisões e resgates na Loja NexP.
+              </p>
             </div>
-            <Button size="sm" onClick={() => navigate('/submit-case')}>
-              + Novo Estudo de Caso
-            </Button>
+            <div className="flex items-center gap-2">
+              <select
+                value={submissionStatusFilter}
+                onChange={(e) => setSubmissionStatusFilter(e.target.value as typeof submissionStatusFilter)}
+                className="px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg bg-white text-slate-700"
+              >
+                <option value="All">Todos os Status ({unifiedMySubmissions.length})</option>
+                <option value="Pending">Em Análise ({unifiedMySubmissions.filter((i) => i.status === 'Pending').length})</option>
+                <option value="Approved">Aprovados ({unifiedMySubmissions.filter((i) => i.status === 'Approved').length})</option>
+                <option value="Rejected">Reprovados ({unifiedMySubmissions.filter((i) => i.status === 'Rejected').length})</option>
+              </select>
+              <Button size="sm" onClick={() => navigate('/submit-case')}>
+                + Novo Conteúdo
+              </Button>
+            </div>
           </div>
-          {mySubmissions && mySubmissions.length > 0 ? (
-            mySubmissions.map((sub) => (
+          {filteredMySubmissions.length > 0 ? (
+            filteredMySubmissions.map((sub) => (
               <Card key={sub.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1 flex-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Badge variant="info">{sub.kind}</Badge>
                     <h4 className="font-bold text-slate-900">{sub.title}</h4>
                     <Badge
                       variant={
-                        sub.status === 1 ? 'success' : sub.status === 2 ? 'error' : 'warning'
+                        sub.status === 'Approved' ? 'success' : sub.status === 'Rejected' ? 'error' : 'warning'
                       }
                     >
-                      {sub.status === 1 ? 'Aprovado' : sub.status === 2 ? 'Rejeitado' : 'Em Análise'}
+                      {sub.status === 'Approved' ? 'Aprovado' : sub.status === 'Rejected' ? 'Reprovado' : 'Em Análise'}
                     </Badge>
                   </div>
                   <p className="text-xs text-blue-600 font-medium">{sub.subtitle}</p>
                   <p className="text-xs text-slate-500">
-                    Categoria: {sub.categoryName || 'Geral'} • Enviado em{' '}
-                    {new Date(sub.createdAt).toLocaleDateString('pt-BR')}
+                    Categoria: {sub.category} • Enviado em {formatBrazilDateTime(sub.createdAt)}
                   </p>
-                  {sub.status === 2 && sub.rejectionReason && (
+                  {sub.status === 'Rejected' && (
                     <div className="mt-1.5 px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
-                      <strong>Motivo da reprovação:</strong> {sub.rejectionReason}
+                      <strong>Motivo da reprovação:</strong>{' '}
+                      {sub.rejectionReason || 'Reprovado pela Administração.'}
                     </div>
                   )}
                 </div>
-                <Button size="sm" variant="outline" onClick={() => navigate('/knowledge')}>
-                  Ver na Base
+                <Button size="sm" variant="outline" onClick={() => navigate(sub.targetPath)}>
+                  {sub.targetLabel}
                 </Button>
               </Card>
             ))
           ) : (
             <Card className="p-8 text-center">
-              <p className="text-slate-600 font-medium">Você ainda não submeteu nenhum Estudo de Caso.</p>
+              <p className="text-slate-600 font-medium">
+                {submissionStatusFilter === 'All'
+                  ? 'Você ainda não realizou nenhuma submissão.'
+                  : 'Nenhuma submissão encontrada com esse status.'}
+              </p>
               <Button className="mt-4" onClick={() => navigate('/submit-case')}>
-                Submeter Primeiro Estudo de Caso
+                Submeter Conteúdo na Base
               </Button>
             </Card>
           )}

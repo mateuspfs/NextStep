@@ -754,11 +754,25 @@ public class QuizzesController : ControllerBase
 
     [HttpGet("pending-xp")]
     [Authorize(Roles = "Admin")]
-    public async Task<IActionResult> GetPendingXpApprovals()
+    public async Task<IActionResult> GetPendingXpApprovals([FromQuery] bool includeAll = false)
     {
-        var pendingLogs = await _context.LearningLogs
+        var query = _context.LearningLogs
             .Include(l => l.User)
-            .Where(l => l.Action == "QUIZ_XP_PENDING")
+            .AsQueryable();
+
+        if (includeAll)
+        {
+            query = query.Where(l =>
+                l.Action == "QUIZ_XP_PENDING" ||
+                l.Action == "QUIZ_XP_APPROVED" ||
+                l.Action == "QUIZ_XP_REJECTED");
+        }
+        else
+        {
+            query = query.Where(l => l.Action == "QUIZ_XP_PENDING");
+        }
+
+        var pendingLogs = await query
             .OrderByDescending(l => l.CreatedAt)
             .ToListAsync();
 
@@ -770,6 +784,7 @@ public class QuizzesController : ControllerBase
             int correctCount = 0;
             int totalQuestions = 0;
             int xpEarned = 0;
+            string? rejectionReason = null;
 
             if (!string.IsNullOrWhiteSpace(log.Details))
             {
@@ -781,12 +796,19 @@ public class QuizzesController : ControllerBase
                     if (doc.TryGetProperty("correctCount", out var cc)) correctCount = cc.GetInt32();
                     if (doc.TryGetProperty("totalQuestions", out var tq)) totalQuestions = tq.GetInt32();
                     if (doc.TryGetProperty("xpEarned", out var xp)) xpEarned = xp.GetInt32();
+                    if (doc.TryGetProperty("rejectionReason", out var rr)) rejectionReason = rr.GetString();
                 }
                 catch
                 {
                     // ignore malformed json
                 }
             }
+
+            var status = log.Action == "QUIZ_XP_APPROVED"
+                ? "Approved"
+                : log.Action == "QUIZ_XP_REJECTED"
+                    ? "Rejected"
+                    : "Pending";
 
             items.Add(new
             {
@@ -799,6 +821,8 @@ public class QuizzesController : ControllerBase
                 correctCount,
                 totalQuestions,
                 xpEarned,
+                status,
+                rejectionReason,
                 createdAt = log.CreatedAt
             });
         }

@@ -268,6 +268,7 @@ export default function Processes() {
   }
 
   const handleOpenEditProcess = (process: ProcessItem, e?: React.MouseEvent) => {
+    if (!isAdmin) return
     if (e) e.stopPropagation()
     setEditingProcess(process)
     setNewTitle(process.title)
@@ -281,6 +282,7 @@ export default function Processes() {
   }
 
   const handleDeleteProcess = async (process: ProcessItem, e?: React.MouseEvent) => {
+    if (!isAdmin) return
     if (e) e.stopPropagation()
     const ok = await showConfirm({
       title: 'Excluir Processo?',
@@ -786,20 +788,24 @@ export default function Processes() {
 
             <div className="flex items-center justify-between gap-2 pt-2">
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleOpenEditProcess(selectedProcess)}
-                  className="px-3 py-1.5 text-xs font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors flex items-center gap-1.5"
-                >
-                  <Pencil className="w-3.5 h-3.5" /> Editar Processo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteProcess(selectedProcess)}
-                  className="px-3 py-1.5 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors flex items-center gap-1.5"
-                >
-                  <Trash2 className="w-3.5 h-3.5" /> Excluir
-                </button>
+                {isAdmin && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditProcess(selectedProcess)}
+                      className="px-3 py-1.5 text-xs font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors flex items-center gap-1.5"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> Editar Processo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteProcess(selectedProcess)}
+                      className="px-3 py-1.5 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors flex items-center gap-1.5"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Excluir
+                    </button>
+                  </>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 {!isAdmin &&

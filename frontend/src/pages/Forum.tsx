@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   MessageSquare,
@@ -76,6 +76,8 @@ export default function Forum() {
 
   // Action locks to prevent double-clicks
   const [busyActionId, setBusyActionId] = useState<string | null>(null)
+  const submittingQuestionRef = useRef(false)
+  const submittingCommentRef = useRef(false)
 
   const fetchForumData = useCallback(async () => {
     setIsLoading(true)
@@ -172,8 +174,9 @@ export default function Forum() {
 
   const handleCreateQuestion = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (isSubmittingQuestion || !newQTitle.trim() || !newQDescription.trim()) return
+    if (submittingQuestionRef.current || isSubmittingQuestion || !newQTitle.trim() || !newQDescription.trim()) return
 
+    submittingQuestionRef.current = true
     setIsSubmittingQuestion(true)
     try {
       const authorHandle = user?.fullName
@@ -205,14 +208,16 @@ export default function Forum() {
       console.error('Erro ao criar pergunta no fórum:', err)
       showToast('Erro ao publicar tópico no Fórum.', { type: 'error' })
     } finally {
+      submittingQuestionRef.current = false
       setIsSubmittingQuestion(false)
     }
   }
 
   const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (isSubmittingComment || !selectedQuestion || !commentText.trim()) return
+    if (submittingCommentRef.current || isSubmittingComment || !selectedQuestion || !commentText.trim()) return
 
+    submittingCommentRef.current = true
     setIsSubmittingComment(true)
     try {
       const updatedQuestion = await forumApi.addComment(
@@ -237,6 +242,7 @@ export default function Forum() {
       console.error('Erro ao adicionar comentário:', err)
       showToast('Erro ao publicar resposta.', { type: 'error' })
     } finally {
+      submittingCommentRef.current = false
       setIsSubmittingComment(false)
     }
   }

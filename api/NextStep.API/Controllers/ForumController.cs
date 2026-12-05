@@ -186,6 +186,19 @@ public class ForumController : ControllerBase
 
         var userId = GetCurrentUserId();
         var authorName = User.FindFirst(ClaimTypes.Name)?.Value ?? request.Author ?? "Colaborador";
+        var trimmedContent = request.Content.Trim();
+
+        // Proteção contra duplo clique / envio duplicado em curto intervalo (5s)
+        var recentCutoff = DateTime.UtcNow.AddSeconds(-5);
+        var isDuplicate = question.Comments.Any(c =>
+            c.Content == trimmedContent &&
+            c.CreatedAt >= recentCutoff &&
+            ((userId.HasValue && c.AuthorId == userId) || string.Equals(c.Author, authorName, StringComparison.OrdinalIgnoreCase)));
+
+        if (isDuplicate)
+        {
+            return Ok(MapQuestion(question, userId));
+        }
 
         var comment = new ForumComment
         {
@@ -193,7 +206,7 @@ public class ForumController : ControllerBase
             ForumQuestionId = question.Id,
             Author = authorName,
             AuthorId = userId,
-            Content = request.Content.Trim(),
+            Content = trimmedContent,
             Votes = 0,
             IsSolution = request.IsSolution,
             CreatedAt = DateTime.UtcNow
@@ -379,6 +392,13 @@ public class ForumController : ControllerBase
         var err = await _context.KnownErrors.FindAsync(id);
         if (err == null) return NotFound();
 
+        var currentUserId = GetCurrentUserId();
+        var isAdmin = User.IsInRole("Admin");
+        if (!isAdmin && (!currentUserId.HasValue || !err.AuthorId.HasValue || err.AuthorId.Value != currentUserId.Value))
+        {
+            return Forbid();
+        }
+
         if (string.IsNullOrWhiteSpace(request.Title) ||
             string.IsNullOrWhiteSpace(request.Description) ||
             string.IsNullOrWhiteSpace(request.Solution))
@@ -461,6 +481,7 @@ public class ForumController : ControllerBase
             StepsToFixJson = JsonSerializer.Serialize(steps),
             Source = string.IsNullOrWhiteSpace(request.Source) ? "Sistema" : request.Source.Trim(),
             RelatedForumId = request.RelatedForumId,
+            AuthorId = GetCurrentUserId(),
             CreatedAt = DateTime.UtcNow
         };
 
@@ -534,7 +555,8 @@ public class ForumController : ControllerBase
             solution = e.Solution,
             stepsToFix = steps,
             source = e.Source,
-            relatedForumId = e.RelatedForumId?.ToString()
+            relatedForumId = e.RelatedForumId?.ToString(),
+            authorId = e.AuthorId?.ToString()
         };
     }
 

@@ -193,6 +193,34 @@ public class NotificationsController : ControllerBase
             }
         }
 
+        // 4b. Resgates da Loja NexP (aprovados e reprovados)
+        var myRedemptions = await _context.StoreRedemptions.AsNoTracking()
+            .Where(r => r.UserId == userId &&
+                        (r.Status == StoreRedemptionStatus.Approved || r.Status == StoreRedemptionStatus.Rejected))
+            .OrderByDescending(r => r.UpdatedAt)
+            .Take(8)
+            .ToListAsync();
+
+        foreach (var r in myRedemptions)
+        {
+            var approved = r.Status == StoreRedemptionStatus.Approved;
+            var id = $"notif-store-{r.Id}-{(int)r.Status}";
+            items.Add(new NotificationResponseItem
+            {
+                Id = id,
+                Title = approved ? "Resgate da Loja Aprovado" : "Resgate da Loja Reprovado",
+                Description = !approved && !string.IsNullOrWhiteSpace(r.RejectionReason)
+                    ? $"\"{r.ProductTitle}\" — Motivo: {r.RejectionReason}"
+                    : approved
+                        ? $"Seu resgate de \"{r.ProductTitle}\" ({r.Cost} NexP) foi aprovado pela Administração."
+                        : $"Seu resgate de \"{r.ProductTitle}\" foi reprovado pela Administração.",
+                Path = "/profile?tab=submissions",
+                Variant = approved ? "approved" : "rejected",
+                IsRead = readIds.Contains(id),
+                CreatedAt = AsUtc(r.UpdatedAt != default ? r.UpdatedAt : r.CreatedAt)
+            });
+        }
+
         // 5. Emblemas recentes conquistados
         var recentBadges = await _context.UserBadges.AsNoTracking()
             .Include(ub => ub.Badge)

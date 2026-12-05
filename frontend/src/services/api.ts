@@ -180,6 +180,10 @@ export interface HealthStatus {
   status: string
   databaseConnected: boolean
   usersCount: number
+  aiConfigured?: boolean
+  aiStatus?: string
+  aiProvider?: string
+  aiModel?: string
   timestamp: string
 }
 
@@ -457,6 +461,8 @@ export interface PendingQuizXpApproval {
   correctCount: number
   totalQuestions: number
   xpEarned: number
+  status?: 'Pending' | 'Approved' | 'Rejected'
+  rejectionReason?: string
   createdAt: string
 }
 
@@ -488,8 +494,8 @@ export const quizzesApi = {
     },
     token?: string
   ) => apiRequest<QuizSubmissionResult>(`/quizzes/${quizId}/submit`, { method: 'POST', body: data, token }),
-  getPendingXp: (token?: string) =>
-    apiRequest<PendingQuizXpApproval[]>('/quizzes/pending-xp', { token }),
+  getPendingXp: (token?: string, includeAll = false) =>
+    apiRequest<PendingQuizXpApproval[]>(`/quizzes/pending-xp${includeAll ? '?includeAll=true' : ''}`, { token }),
   approveAttemptXp: (logId: string, token?: string) =>
     apiRequest<{ message: string; xpCredited: number }>(`/quizzes/attempts/${logId}/approve-xp`, {
       method: 'POST',
@@ -601,6 +607,8 @@ export interface PendingProcessReviewDto {
   processTitle: string
   category?: string
   xpAmount: number
+  status?: 'Pending' | 'Approved' | 'Rejected'
+  rejectionReason?: string
   createdAt: string
 }
 
@@ -619,7 +627,8 @@ export interface CreateProcessData {
 }
 
 export const processesApi = {
-  getAll: (token?: string) => apiRequest<ProcessDto[]>('/processes', { token }),
+  getAll: (token?: string, includeAll = false) =>
+    apiRequest<ProcessDto[]>(`/processes${includeAll ? '?includeAll=true' : ''}`, { token }),
   getPending: (token?: string) => apiRequest<ProcessDto[]>('/processes/pending', { token }),
   getMySubmissions: (token?: string) => apiRequest<ProcessDto[]>('/processes/my-submissions', { token }),
   getDashboardConfig: (token?: string) => apiRequest<DashboardConfigDto>('/processes/dashboard-config', { token }),
@@ -631,7 +640,8 @@ export const processesApi = {
       token,
     }),
   getMyReviews: (token?: string) => apiRequest<ProcessReviewDto[]>('/processes/my-reviews', { token }),
-  getPendingReviews: (token?: string) => apiRequest<PendingProcessReviewDto[]>('/processes/pending-reviews', { token }),
+  getPendingReviews: (token?: string, includeAll = false) =>
+    apiRequest<PendingProcessReviewDto[]>(`/processes/pending-reviews${includeAll ? '?includeAll=true' : ''}`, { token }),
   approveReview: (logId: string, token?: string) =>
     apiRequest<{ message: string; xpCredited: number }>(`/processes/reviews/${logId}/approve`, {
       method: 'POST',
@@ -792,6 +802,65 @@ export interface KnownErrorDto {
   stepsToFix?: string[]
   source: 'Sistema' | 'Fórum'
   relatedForumId?: string
+  authorId?: string
+}
+
+// Store (Produtos & Resgates NexP persistidos em PostgreSQL)
+export interface StoreProductDto {
+  id: string
+  title: string
+  description: string
+  cost: number
+  imageUrl: string
+  category: string
+  stock: number
+  createdAt?: string
+}
+
+export interface StoreRedemptionDto {
+  id: string
+  productId: string
+  productTitle: string
+  productDescription: string
+  productImageUrl: string
+  cost: number
+  userId: string
+  userName: string
+  userEmail: string
+  userPhoto?: string
+  userPoints: number
+  status: 'Pending' | 'Approved' | 'Rejected'
+  rejectionReason?: string
+  createdAt: string
+  updatedAt?: string
+}
+
+export const storeApi = {
+  getProducts: (token?: string) => apiRequest<StoreProductDto[]>('/store/products', { token }),
+  createProduct: (
+    data: { title: string; description: string; cost: number; imageUrl: string; category: string; stock?: number },
+    token?: string
+  ) => apiRequest<StoreProductDto>('/store/products', { method: 'POST', body: data, token }),
+  updateProduct: (
+    id: string,
+    data: { title: string; description: string; cost: number; imageUrl: string; category: string; stock?: number },
+    token?: string
+  ) => apiRequest<StoreProductDto>(`/store/products/${id}`, { method: 'PUT', body: data, token }),
+  deleteProduct: (id: string, token?: string) =>
+    apiRequest<void>(`/store/products/${id}`, { method: 'DELETE', token }),
+  getRedemptions: (token?: string) => apiRequest<StoreRedemptionDto[]>('/store/redemptions', { token }),
+  createRedemption: (
+    data: { productId?: string; productTitle: string; productDescription?: string; productImageUrl?: string; cost: number },
+    token?: string
+  ) => apiRequest<StoreRedemptionDto>('/store/redemptions', { method: 'POST', body: data, token }),
+  approveRedemption: (id: string, token?: string) =>
+    apiRequest<StoreRedemptionDto>(`/store/redemptions/${id}/approve`, { method: 'POST', token }),
+  rejectRedemption: (id: string, reason: string, token?: string) =>
+    apiRequest<StoreRedemptionDto>(`/store/redemptions/${id}/reject`, {
+      method: 'POST',
+      body: { reason },
+      token,
+    }),
 }
 
 export const forumApi = {

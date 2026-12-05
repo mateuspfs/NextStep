@@ -40,17 +40,19 @@ export default function Button({
 
   const isDisabled = Boolean(disabled || loading || isPending)
   const effectiveCooldownMs =
-    props.type === 'submit' ? Math.max(clickCooldownMs, 800) : clickCooldownMs
+    props.type === 'submit' ? Math.max(clickCooldownMs, 1200) : clickCooldownMs
 
   const handleClick: ButtonHTMLAttributes<HTMLButtonElement>['onClick'] = (e) => {
     if (isDisabled) {
       e.preventDefault()
+      e.stopPropagation()
       return
     }
 
     const now = Date.now()
     if (effectiveCooldownMs > 0 && now - lastClickRef.current < effectiveCooldownMs) {
       e.preventDefault()
+      e.stopPropagation()
       return
     }
     lastClickRef.current = now

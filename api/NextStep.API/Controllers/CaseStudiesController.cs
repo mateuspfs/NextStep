@@ -101,6 +101,7 @@ public class CaseStudiesController : ControllerBase
             AuthorName = content.Author?.FullName ?? "Colaborador",
             ImageUrl = content.ImageUrl,
             Status = content.Status,
+            RejectionReason = content.RejectionReason,
             CreatedAt = content.CreatedAt,
             UpdatedAt = content.UpdatedAt
         }).ToList();
@@ -123,6 +124,13 @@ public class CaseStudiesController : ControllerBase
     {
         var content = await _contentRepository.GetByIdAsync(id);
         if (content == null) return NotFound();
+
+        var userIdStr = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        var isAdmin = User.IsInRole("Admin");
+        if (!isAdmin && (!Guid.TryParse(userIdStr, out var currentUserId) || content.AuthorId != currentUserId))
+        {
+            return Forbid();
+        }
 
         if (!string.IsNullOrWhiteSpace(request.Title)) content.Title = request.Title.Trim();
         if (request.Subtitle != null) content.Subtitle = request.Subtitle.Trim();

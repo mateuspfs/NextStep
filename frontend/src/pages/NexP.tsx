@@ -23,16 +23,12 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useUser } from '../contexts/UserContext'
-import { badgesApi, ranksApi, statsApi, resolveMediaUrl, Badge as BadgeType, LeaderboardEntry } from '../services/api'
+import { badgesApi, ranksApi, storeApi, resolveMediaUrl, Badge as BadgeType, LeaderboardEntry } from '../services/api'
 import {
   NexPProduct,
   NexPRedemption,
-  getNexPProducts,
-  saveNexPProducts,
   getProductCategories,
   saveProductCategories,
-  getNexPRedemptions,
-  saveNexPRedemptions,
 } from '../utils/nexpStore'
 import { showToast, showConfirm } from '../utils/toast'
 import Card from '../components/ui/Card'
@@ -54,8 +50,8 @@ export default function NexP() {
     }
   }, [isAdmin, location.pathname, navigate])
 
-  // Products & Carousel
-  const [products, setProducts] = useState<NexPProduct[]>(() => getNexPProducts())
+  // Products & Carousel (PostgreSQL-backed via storeApi)
+  const [products, setProducts] = useState<NexPProduct[]>([])
   const [productCategories, setProductCategories] = useState<string[]>(() => getProductCategories())
   const [showProductCategoryModal, setShowProductCategoryModal] = useState(false)
   const [newProductCategoryName, setNewProductCategoryName] = useState('')
@@ -72,8 +68,8 @@ export default function NexP() {
   const [prodImage, setProdImage] = useState('')
   const [prodCategory, setProdCategory] = useState('Kits & Vestuário')
 
-  // Redemptions ("Meus Resgates" & Admin Orders Management)
-  const [redemptions, setRedemptions] = useState<NexPRedemption[]>(() => getNexPRedemptions())
+  // Redemptions ("Meus Resgates" & Admin Orders Management — PostgreSQL-backed via storeApi)
+  const [redemptions, setRedemptions] = useState<NexPRedemption[]>([])
   const [showRedemptionsModal, setShowRedemptionsModal] = useState(false)
   const [redemptionsPage, setRedemptionsPage] = useState(1)
   const [adminOrderFilter, setAdminOrderFilter] = useState<'Pending' | 'Approved' | 'Rejected' | 'All'>('Pending')
@@ -114,12 +110,16 @@ WHERE u."Role" = 0
 
   const loadLeaderboardAndBadges = async () => {
     try {
-      const [lbData, badgesData] = await Promise.all([
+      const [lbData, badgesData, storeProducts, storeRedemps] = await Promise.allSettled([
         ranksApi.getLeaderboard(token || undefined),
         badgesApi.getAll(token || undefined),
+        storeApi.getProducts(token || undefined),
+        token ? storeApi.getRedemptions(token) : Promise.resolve([]),
       ])
-      if (lbData) setLeaderboard(lbData)
-      if (badgesData) setAllBadges(badgesData)
+      if (lbData.status === 'fulfilled' && lbData.value) setLeaderboard(lbData.value)
+      if (badgesData.status === 'fulfilled' && badgesData.value) setAllBadges(badgesData.value)
+      if (storeProducts.status === 'fulfilled' && storeProducts.value) setProducts(storeProducts.value)
+      if (storeRedemps.status === 'fulfilled' && storeRedemps.value) setRedemptions(storeRedemps.value)
     } catch {
       // fallback handled gracefully
     }
@@ -163,7 +163,7 @@ WHERE u."Role" = 0
     showToast('Categoria adicionada com sucesso!', { type: 'success', subtitle: trimmed })
   }
 
-  const handleRedeemProduct = (product: NexPProduct) => {
+  const handleRedeemProduct = async (product: NexPProduct) => {
     if (!user || isAdmin) return
 
     // Trava: apenas 1 pedido pendente por vez
@@ -183,45 +183,39 @@ WHERE u."Role" = 0
       return
     }
 
-    const newRedemption: NexPRedemption = {
-      id: `redemp-${Date.now()}`,
-      productId: product.id,
-      productTitle: product.title,
-      productDescription: product.description,
-      productImageUrl: product.imageUrl,
-      cost: product.cost,
-      userId: user.id,
-      userName: user.fullName,
-      userEmail: user.email,
-      userPhoto: user.photoUrl,
-      userPoints: currentPoints,
-      status: 'Pending',
-      createdAt: new Date().toISOString(),
+    try {
+      const created = await storeApi.createRedemption(
+        {
+          productId: product.id,
+          productTitle: product.title,
+          productDescription: product.description,
+          productImageUrl: product.imageUrl,
+          cost: product.cost,
+        },
+        token || undefined
+      )
+      setRedemptions((prev) => [created, ...prev])
+      showToast('Pedido de benefício enviado!', {
+        type: 'success',
+        subtitle: `"${product.title}" foi registrado e aguarda aprovação da liderança.`,
+      })
+    } catch {
+      // erro exibido pelo apiRequest
     }
-    const updated = [newRedemption, ...getNexPRedemptions()]
-    saveNexPRedemptions(updated)
-    setRedemptions(updated)
-
-    showToast('Pedido de benefício enviado!', {
-      type: 'success',
-      subtitle: `"${product.title}" foi registrado e aguarda aprovação da liderança.`,
-    })
   }
 
   // Admin: Aprovar ou Reprovar Pedido de Benefício diretamente na Gestão da Loja
   const handleAdminApproveRedemption = async (redemp: NexPRedemption) => {
-    const updated = redemptions.map((r) =>
-      r.id === redemp.id ? { ...r, status: 'Approved' as const } : r
-    )
-    saveNexPRedemptions(updated)
-    setRedemptions(updated)
-    if (redemp.userId && redemp.cost) {
-      await statsApi.addXp(redemp.userId, -Math.abs(redemp.cost), token || undefined).catch(() => {})
+    try {
+      const updatedItem = await storeApi.approveRedemption(redemp.id, token || undefined)
+      setRedemptions((prev) => prev.map((r) => (r.id === redemp.id ? updatedItem : r)))
+      showToast('Pedido de benefício aprovado!', {
+        type: 'success',
+        subtitle: `Resgate de "${redemp.productTitle}" para ${redemp.userName} homologado.`,
+      })
+    } catch {
+      // erro exibido pelo apiRequest
     }
-    showToast('Pedido de benefício aprovado!', {
-      type: 'success',
-      subtitle: `Resgate de "${redemp.productTitle}" para ${redemp.userName} homologado.`,
-    })
   }
 
   const handleAdminRejectRedemption = (redemp: NexPRedemption) => {
@@ -229,7 +223,7 @@ WHERE u."Role" = 0
     setRedemptionRejectReason('')
   }
 
-  const handleConfirmRejectRedemption = (e: React.FormEvent) => {
+  const handleConfirmRejectRedemption = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!rejectingRedemption) return
     const reason = redemptionRejectReason.trim()
@@ -237,17 +231,18 @@ WHERE u."Role" = 0
       showToast('Informe o motivo da reprovação.', { type: 'error' })
       return
     }
-    const updated = redemptions.map((r) =>
-      r.id === rejectingRedemption.id ? { ...r, status: 'Rejected' as const, rejectionReason: reason } : r
-    )
-    saveNexPRedemptions(updated)
-    setRedemptions(updated)
-    showToast('Pedido de benefício reprovado', {
-      type: 'info',
-      subtitle: `Motivo registrado para ${rejectingRedemption.userName}.`,
-    })
-    setRejectingRedemption(null)
-    setRedemptionRejectReason('')
+    try {
+      const updatedItem = await storeApi.rejectRedemption(rejectingRedemption.id, reason, token || undefined)
+      setRedemptions((prev) => prev.map((r) => (r.id === rejectingRedemption.id ? updatedItem : r)))
+      showToast('Pedido de benefício reprovado', {
+        type: 'info',
+        subtitle: `Motivo registrado para ${rejectingRedemption.userName}.`,
+      })
+      setRejectingRedemption(null)
+      setRedemptionRejectReason('')
+    } catch {
+      // erro exibido pelo apiRequest
+    }
   }
 
   // Product Admin CRUD
@@ -271,42 +266,33 @@ WHERE u."Role" = 0
     setShowProductModal(true)
   }
 
-  const handleSaveProduct = (e: React.FormEvent) => {
+  const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!prodTitle.trim()) return
-    let updated: NexPProduct[]
-    if (editingProduct) {
-      updated = products.map((p) =>
-        p.id === editingProduct.id
-          ? {
-              ...p,
-              title: prodTitle.trim(),
-              description: prodDesc.trim(),
-              cost: Number(prodCost) || 100,
-              imageUrl: prodImage.trim(),
-              category: prodCategory.trim() || 'Geral',
-            }
-          : p
-      )
-      showToast('Produto atualizado na loja!', { type: 'success', subtitle: prodTitle.trim() })
-    } else {
-      const newProd: NexPProduct = {
-        id: `prod-${Date.now()}`,
-        title: prodTitle.trim(),
-        description: prodDesc.trim(),
-        cost: Number(prodCost) || 100,
-        imageUrl:
-          prodImage.trim() ||
-          'https://images.unsplash.com/photo-1513542789411-b6a5d4f31634?auto=format&fit=crop&w=600&q=80',
-        category: prodCategory.trim() || 'Geral',
-        stock: 10,
-      }
-      updated = [newProd, ...products]
-      showToast('Novo produto adicionado à loja!', { type: 'success', subtitle: prodTitle.trim() })
+    const payload = {
+      title: prodTitle.trim(),
+      description: prodDesc.trim(),
+      cost: Number(prodCost) || 100,
+      imageUrl:
+        prodImage.trim() ||
+        'https://images.unsplash.com/photo-1513542789411-b6a5d4f31634?auto=format&fit=crop&w=600&q=80',
+      category: prodCategory.trim() || 'Geral',
+      stock: editingProduct?.stock ?? 10,
     }
-    setProducts(updated)
-    saveNexPProducts(updated)
-    setShowProductModal(false)
+    try {
+      if (editingProduct) {
+        const saved = await storeApi.updateProduct(editingProduct.id, payload, token || undefined)
+        setProducts((prev) => prev.map((p) => (p.id === editingProduct.id ? saved : p)))
+        showToast('Produto atualizado na loja!', { type: 'success', subtitle: prodTitle.trim() })
+      } else {
+        const created = await storeApi.createProduct(payload, token || undefined)
+        setProducts((prev) => [created, ...prev])
+        showToast('Novo produto adicionado à loja!', { type: 'success', subtitle: prodTitle.trim() })
+      }
+      setShowProductModal(false)
+    } catch {
+      // erro exibido pelo apiRequest
+    }
   }
 
   const handleDeleteProduct = async (id: string) => {
@@ -319,10 +305,13 @@ WHERE u."Role" = 0
       variant: 'danger',
     })
     if (!ok) return
-    const updated = products.filter((p) => p.id !== id)
-    setProducts(updated)
-    saveNexPProducts(updated)
-    showToast('Produto removido da loja', { type: 'info' })
+    try {
+      await storeApi.deleteProduct(id, token || undefined)
+      setProducts((prev) => prev.filter((p) => p.id !== id))
+      showToast('Produto removido da loja', { type: 'info' })
+    } catch {
+      // erro exibido pelo apiRequest
+    }
   }
 
   // Badge Admin CRUD
@@ -543,7 +532,7 @@ WHERE u."Role" = 0
                   size="sm"
                   className="flex items-center gap-1.5"
                   onClick={() => {
-                    setRedemptions(getNexPRedemptions())
+                    storeApi.getRedemptions(token || undefined).then(setRedemptions).catch(() => {})
                     setShowRedemptionsModal(true)
                   }}
                 >
@@ -699,7 +688,7 @@ WHERE u."Role" = 0
             size="sm"
             variant="outline"
             onClick={() => {
-              setRedemptions(getNexPRedemptions())
+              storeApi.getRedemptions(token || undefined).then(setRedemptions).catch(() => {})
               setShowRedemptionsModal(true)
             }}
           >

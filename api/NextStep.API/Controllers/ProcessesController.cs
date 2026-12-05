@@ -289,11 +289,25 @@ public class ProcessesController : ControllerBase
 
     [HttpGet("pending-reviews")]
     [Authorize(Roles = "Admin")]
-    public async Task<IActionResult> GetPendingReviews()
+    public async Task<IActionResult> GetPendingReviews([FromQuery] bool includeAll = false)
     {
-        var logs = await _context.LearningLogs
+        var query = _context.LearningLogs
             .Include(l => l.User)
-            .Where(l => l.Action == "PROCESS_REVIEW_PENDING")
+            .AsQueryable();
+
+        if (includeAll)
+        {
+            query = query.Where(l =>
+                l.Action == "PROCESS_REVIEW_PENDING" ||
+                l.Action == "PROCESS_REVIEW_APPROVED" ||
+                l.Action == "PROCESS_REVIEW_REJECTED");
+        }
+        else
+        {
+            query = query.Where(l => l.Action == "PROCESS_REVIEW_PENDING");
+        }
+
+        var logs = await query
             .OrderBy(l => l.CreatedAt)
             .ToListAsync();
 
@@ -302,6 +316,7 @@ public class ProcessesController : ControllerBase
         {
             string processId = string.Empty;
             string processTitle = "Revisão de Processo";
+            string? rejectionReason = null;
             int xpEarned = 25;
 
             if (!string.IsNullOrWhiteSpace(log.Details))
@@ -312,9 +327,16 @@ public class ProcessesController : ControllerBase
                     if (doc.TryGetProperty("processId", out var pid)) processId = pid.GetString() ?? "";
                     if (doc.TryGetProperty("processTitle", out var pt)) processTitle = pt.GetString() ?? processTitle;
                     if (doc.TryGetProperty("xpEarned", out var xp)) xpEarned = xp.GetInt32();
+                    if (doc.TryGetProperty("rejectionReason", out var rr)) rejectionReason = rr.GetString();
                 }
                 catch { }
             }
+
+            var status = log.Action == "PROCESS_REVIEW_APPROVED"
+                ? "Approved"
+                : log.Action == "PROCESS_REVIEW_REJECTED"
+                    ? "Rejected"
+                    : "Pending";
 
             result.Add(new
             {
@@ -328,6 +350,8 @@ public class ProcessesController : ControllerBase
                 processTitle,
                 xpAmount = xpEarned,
                 xpEarned,
+                status,
+                rejectionReason,
                 createdAt = log.CreatedAt
             });
         }
@@ -480,7 +504,7 @@ public class ProcessesController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
-    [AllowAnonymous]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Update(Guid id, [FromBody] CreateProcessRequest request)
     {
         var process = await _context.Processes
@@ -535,7 +559,7 @@ public class ProcessesController : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
-    [AllowAnonymous]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Delete(Guid id)
     {
         var process = await _context.Processes.FindAsync(id);

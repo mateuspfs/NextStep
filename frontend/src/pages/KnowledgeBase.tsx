@@ -31,6 +31,7 @@ export interface CaseStudy {
   description: string
   fullContent?: string
   author: string
+  authorId?: string
   date: string
   category: string
   categoryId?: string
@@ -75,6 +76,7 @@ export interface CommonErrorItem {
   stepsToFix?: string[]
   source: 'Sistema' | 'Fórum'
   relatedForumId?: number | string
+  authorId?: string
 }
 
 const initialCaseStudies: CaseStudy[] = [
@@ -217,6 +219,7 @@ export default function KnowledgeBase() {
           description: c.description.replace(/<[^>]+>/g, '').slice(0, 140) + '...',
           fullContent: c.description,
           author: c.authorName || 'Colaborador',
+          authorId: c.authorId,
           date: formatBrazilDateTime(c.createdAt),
           category: c.categoryName || 'Tecnologia & DevOps',
           categoryId: c.categoryId,
@@ -291,7 +294,14 @@ export default function KnowledgeBase() {
   const [editCaseContent, setEditCaseContent] = useState('')
   const [isSavingCaseEdit, setIsSavingCaseEdit] = useState(false)
 
+  const canEditCaseStudy = (study: CaseStudy) =>
+    isAdmin || Boolean(user?.id && study.authorId && String(study.authorId) === String(user.id))
+
+  const canEditKnownError = (err: CommonErrorItem) =>
+    isAdmin || Boolean(user?.id && err.authorId && String(err.authorId) === String(user.id))
+
   const handleOpenEditError = (err: CommonErrorItem) => {
+    if (!canEditKnownError(err)) return
     setEditingError(err)
     setNewErrorTitle(err.title)
     setNewErrorDesc(err.description)
@@ -303,6 +313,7 @@ export default function KnowledgeBase() {
   }
 
   const handleOpenEditCaseStudy = (study: CaseStudy) => {
+    if (!canEditCaseStudy(study)) return
     setEditingCaseStudy(study)
     setEditCaseTitle(study.title)
     setEditCaseSubtitle(study.subtitle || '')
@@ -894,13 +905,15 @@ export default function KnowledgeBase() {
                     Ver Discussão no Fórum
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => handleOpenEditError(selectedError)}
-                  className="text-xs text-blue-600 hover:underline font-semibold inline-flex items-center gap-1"
-                >
-                  <Pencil className="w-3.5 h-3.5" /> Editar Erro
-                </button>
+                {canEditKnownError(selectedError) && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEditError(selectedError)}
+                    className="text-xs text-blue-600 hover:underline font-semibold inline-flex items-center gap-1"
+                  >
+                    <Pencil className="w-3.5 h-3.5" /> Editar Erro
+                  </button>
+                )}
                 {isAdmin && (
                   <button
                     type="button"
@@ -1143,13 +1156,15 @@ export default function KnowledgeBase() {
 
             <div className="p-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleOpenEditCaseStudy(selectedCaseStudy)}
-                  className="px-3 py-1.5 text-xs font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors flex items-center gap-1.5"
-                >
-                  <Pencil className="w-3.5 h-3.5" /> Editar Conteúdo
-                </button>
+                {canEditCaseStudy(selectedCaseStudy) && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEditCaseStudy(selectedCaseStudy)}
+                    className="px-3 py-1.5 text-xs font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors flex items-center gap-1.5"
+                  >
+                    <Pencil className="w-3.5 h-3.5" /> Editar Conteúdo
+                  </button>
+                )}
                 {isAdmin && (
                   <button
                     type="button"

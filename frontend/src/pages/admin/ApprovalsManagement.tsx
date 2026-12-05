@@ -18,7 +18,7 @@ import {
   caseStudiesApi,
   quizzesApi,
   usersApi,
-  statsApi,
+  storeApi,
   resolveMediaUrl,
   formatBrazilDateTime,
   ProcessDto,
@@ -26,8 +26,8 @@ import {
   Content,
   User,
   PendingQuizXpApproval,
+  StoreRedemptionDto,
 } from '../../services/api'
-import { getNexPRedemptions, saveNexPRedemptions, NexPRedemption } from '../../utils/nexpStore'
 import { showToast } from '../../utils/toast'
 import Card from '../../components/ui/Card'
 import Button from '../../components/ui/Button'
@@ -75,7 +75,7 @@ export default function ApprovalsManagement() {
   const [allContents, setAllContents] = useState<Content[]>([])
   const [pendingQuizXp, setPendingQuizXp] = useState<PendingQuizXpApproval[]>([])
   const [allUsers, setAllUsers] = useState<User[]>([])
-  const [redemptions, setRedemptions] = useState<NexPRedemption[]>(() => getNexPRedemptions())
+  const [redemptions, setRedemptions] = useState<StoreRedemptionDto[]>([])
   const [loading, setLoading] = useState(true)
 
   const [typeFilter, setTypeFilter] = useState<'Todos' | RequestType>('Todos')
@@ -92,21 +92,22 @@ export default function ApprovalsManagement() {
   const loadAllData = useCallback(async () => {
     setLoading(true)
     try {
-      const [pendProcRes, pendRevRes, allProcRes, pendContRes, contRes, pendXpRes, usersRes] = await Promise.allSettled([
+      const [pendProcRes, allRevRes, allProcRes, pendContRes, contRes, allXpRes, usersRes, redempRes] = await Promise.allSettled([
         processesApi.getPending(token || undefined),
-        processesApi.getPendingReviews(token || undefined),
-        processesApi.getAll(token || undefined),
+        processesApi.getPendingReviews(token || undefined, true),
+        processesApi.getAll(token || undefined, true),
         caseStudiesApi.getPending(token || undefined),
         caseStudiesApi.getAdminAll(token || undefined),
-        quizzesApi.getPendingXp(token || undefined),
+        quizzesApi.getPendingXp(token || undefined, true),
         usersApi.getAll(token || undefined),
+        storeApi.getRedemptions(token || undefined),
       ])
 
       if (pendProcRes.status === 'fulfilled' && pendProcRes.value) {
         setPendingProcesses(pendProcRes.value)
       }
-      if (pendRevRes.status === 'fulfilled' && pendRevRes.value) {
-        setPendingReviews(pendRevRes.value)
+      if (allRevRes.status === 'fulfilled' && allRevRes.value) {
+        setPendingReviews(allRevRes.value)
       }
       if (allProcRes.status === 'fulfilled' && allProcRes.value) {
         setAllProcesses(allProcRes.value)
@@ -117,13 +118,15 @@ export default function ApprovalsManagement() {
       if (contRes.status === 'fulfilled' && contRes.value) {
         setAllContents(contRes.value)
       }
-      if (pendXpRes.status === 'fulfilled' && pendXpRes.value) {
-        setPendingQuizXp(pendXpRes.value)
+      if (allXpRes.status === 'fulfilled' && allXpRes.value) {
+        setPendingQuizXp(allXpRes.value)
       }
       if (usersRes.status === 'fulfilled' && usersRes.value) {
         setAllUsers(usersRes.value)
       }
-      setRedemptions(getNexPRedemptions())
+      if (redempRes.status === 'fulfilled' && redempRes.value) {
+        setRedemptions(redempRes.value)
+      }
     } finally {
       setLoading(false)
     }
@@ -133,7 +136,7 @@ export default function ApprovalsManagement() {
     loadAllData()
   }, [loadAllData])
 
-  // Build unified requests list (Processes + Contents + Quiz XP + NexP Redemptions), ordered from oldest to newest
+  // Build unified requests list (Processes + Reviews + Contents + Quiz XP + NexP Redemptions), ordered from oldest to newest
   const unifiedList: UnifiedRequestItem[] = [
     ...pendingProcesses.map((p): UnifiedRequestItem => ({
       id: p.id,
@@ -154,7 +157,7 @@ export default function ApprovalsManagement() {
       .map((p): UnifiedRequestItem => ({
         id: p.id,
         requestType: 'Processo',
-        status: p.rawStatus === 'Rejected' ? 'Rejected' : 'Approved',
+        status: p.rawStatus === 'Rejected' ? 'Rejected' : p.rawStatus === 'Pending' ? 'Pending' : 'Approved',
         rejectionReason: p.rejectionReason,
         createdAt: p.createdAt || new Date().toISOString(),
         userId: p.authorId,
@@ -169,7 +172,8 @@ export default function ApprovalsManagement() {
     ...pendingReviews.map((rev): UnifiedRequestItem => ({
       id: rev.id,
       requestType: 'Revisão de Processo',
-      status: 'Pending',
+      status: rev.status || 'Pending',
+      rejectionReason: rev.rejectionReason,
       createdAt: rev.createdAt || new Date().toISOString(),
       userId: rev.userId,
       userName: rev.userName || 'Colaborador',
@@ -193,10 +197,27 @@ export default function ApprovalsManagement() {
       processDescription: c.description,
       processCategory: c.categoryName || 'Base de Conhecimento',
     })),
+    ...allContents
+      .filter((c) => !pendingContents.some((pc) => pc.id === c.id))
+      .map((c): UnifiedRequestItem => ({
+        id: c.id,
+        requestType: 'Conteúdo',
+        status: c.status === 2 ? 'Rejected' : c.status === 0 ? 'Pending' : 'Approved',
+        rejectionReason: c.rejectionReason,
+        createdAt: c.createdAt || new Date().toISOString(),
+        userId: c.authorId,
+        userName: c.authorName || 'Colaborador',
+        userPoints: 0,
+        processTitle: c.title,
+        processSubtitle: c.subtitle || (c.type === 1 ? 'Artigo Técnico' : c.type === 2 ? 'Erro Comum' : 'Estudo de Caso'),
+        processDescription: c.description,
+        processCategory: c.categoryName || 'Base de Conhecimento',
+      })),
     ...pendingQuizXp.map((q): UnifiedRequestItem => ({
       id: q.id,
       requestType: 'Atividade (NexPoints)',
-      status: 'Pending',
+      status: q.status || 'Pending',
+      rejectionReason: q.rejectionReason,
       createdAt: q.createdAt || new Date().toISOString(),
       userId: q.userId,
       userName: q.userName || 'Colaborador',
@@ -276,14 +297,7 @@ export default function ApprovalsManagement() {
       } else if (item.requestType === 'Atividade (NexPoints)') {
         await quizzesApi.approveAttemptXp(item.id, token || undefined)
       } else {
-        const updated = redemptions.map((r) =>
-          r.id === item.id ? { ...r, status: 'Approved' as const } : r
-        )
-        saveNexPRedemptions(updated)
-        setRedemptions(updated)
-        if (item.userId && item.productCost) {
-          await statsApi.addXp(item.userId, -Math.abs(item.productCost), token || undefined).catch(() => {})
-        }
+        await storeApi.approveRedemption(item.id, token || undefined)
       }
       setSelectedItem(null)
       setRejectionReasonInput('')
@@ -314,11 +328,7 @@ export default function ApprovalsManagement() {
       } else if (item.requestType === 'Atividade (NexPoints)') {
         await quizzesApi.rejectAttemptXp(item.id, reason, token || undefined)
       } else {
-        const updated = redemptions.map((r) =>
-          r.id === item.id ? { ...r, status: 'Rejected' as const, rejectionReason: reason } : r
-        )
-        saveNexPRedemptions(updated)
-        setRedemptions(updated)
+        await storeApi.rejectRedemption(item.id, reason, token || undefined)
       }
       setSelectedItem(null)
       setRejectionReasonInput('')
@@ -483,6 +493,12 @@ export default function ApprovalsManagement() {
                     : `Resgate de Produto • Custo: ${item.productCost} NexP`}
                 </p>
               </div>
+
+              {item.status === 'Rejected' && item.rejectionReason && (
+                <div className="px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  <strong>Motivo da reprovação:</strong> {item.rejectionReason}
+                </div>
+              )}
 
               <div className="flex items-center justify-between text-xs text-slate-400 pt-1">
                 <span className="inline-flex items-center gap-1">

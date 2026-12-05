@@ -14,5 +14,6 @@ public class KnownError
     public string StepsToFixJson { get; set; } = "[]";
     public string Source { get; set; } = "Sistema"; // "Sistema" or "Fórum"
     public Guid? RelatedForumId { get; set; }
+    public Guid? AuthorId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
