@@ -23,6 +23,7 @@ import {
 import { useApi } from '../hooks/useApi'
 import Card from '../components/ui/Card'
 import Button from '../components/ui/Button'
+import PasswordInput from '../components/ui/PasswordInput'
 import Badge from '../components/ui/Badge'
 import ImageUploadField from '../components/ui/ImageUploadField'
 import { showToast } from '../utils/toast'
@@ -702,8 +703,7 @@ export default function Profile() {
                     </span>
                   )}
                 </div>
-                <input
-                  type="password"
+                <PasswordInput
                   minLength={8}
                   required={Boolean(user?.mustChangePassword)}
                   placeholder="Digite uma nova senha (mín. 8 caracteres) diferente da temporária"
@@ -719,8 +719,7 @@ export default function Profile() {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Confirmar Nova Senha *
                   </label>
-                  <input
-                    type="password"
+                  <PasswordInput
                     minLength={8}
                     required
                     placeholder="Repita a nova senha"

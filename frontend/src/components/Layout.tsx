@@ -7,6 +7,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { usersApi } from '../services/api'
 import { showToast } from '../utils/toast'
 import Button from './ui/Button'
+import PasswordInput from './ui/PasswordInput'
 
 export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
@@ -159,8 +160,7 @@ export default function Layout() {
                 <label className="block text-sm font-medium text-slate-700 mb-1">
                   Nova Senha Pessoal (mín. 8 caracteres) *
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   minLength={8}
                   placeholder="••••••••"
@@ -174,8 +174,7 @@ export default function Layout() {
                 <label className="block text-sm font-medium text-slate-700 mb-1">
                   Confirmar Nova Senha *
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   minLength={8}
                   placeholder="••••••••"

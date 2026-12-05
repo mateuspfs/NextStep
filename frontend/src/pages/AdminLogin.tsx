@@ -4,6 +4,7 @@ import { ShieldCheck, X } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { authApi } from '../services/api'
 import Button from '../components/ui/Button'
+import PasswordInput from '../components/ui/PasswordInput'
 
 export default function AdminLogin() {
   const navigate = useNavigate()
@@ -115,8 +116,7 @@ export default function AdminLogin() {
 
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Senha</label>
-              <input
-                type="password"
+              <PasswordInput
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
@@ -199,8 +199,7 @@ export default function AdminLogin() {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Chave de Segurança *</label>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   value={recoveryKey}
                   onChange={(e) => setRecoveryKey(e.target.value)}
@@ -212,8 +211,7 @@ export default function AdminLogin() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Nova Senha *</label>
-                  <input
-                    type="password"
+                  <PasswordInput
                     required
                     minLength={8}
                     value={newPassword}
@@ -224,8 +222,7 @@ export default function AdminLogin() {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Confirmar Senha *</label>
-                  <input
-                    type="password"
+                  <PasswordInput
                     required
                     minLength={8}
                     value={confirmPassword}

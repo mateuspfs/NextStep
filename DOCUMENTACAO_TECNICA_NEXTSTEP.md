@@ -93,7 +93,6 @@ api/
 ├── NextStep.Infrastructure/
 │   ├── Data/
 │   │   ├── NextStepDbContext.cs            # Mapeamento Fluent API das 29 tabelas
-│   │   ├── DesignTimeDbContextFactory.cs   # Fábrica para EF Core CLI
 │   │   └── Seeders/DbSeeder.cs             # Seed corporativo completo e realista
 │   ├── Migrations/
 │   │   ├── 20261204035946_InitialCreate.cs
@@ -104,6 +103,7 @@ api/
 │   └── Services/                           # 11 serviços (incluindo GeminiAiService, AuthService, JwtService, BadgeService, etc.)
 └── NextStep.API/
     ├── Program.cs                          # DI, JWT, CORS, Global Exception Middleware, MigrateAsync + DbSeeder
+    ├── DesignTimeDbContextFactory.cs       # Fábrica para EF Core CLI (migrations)
     ├── Workers/
     │   └── BadgeSchedulerWorker.cs         # BackgroundService (intervalo de 30s) executando queries SQL de emblemas
     └── Controllers/                        # 16 Controllers REST
@@ -495,6 +495,87 @@ classDiagram
     QuizQuestion "1" -- "*" QuizOption
     StoreProduct "0..1" -- "*" StoreRedemption
     ForumQuestion "1" -- "*" ForumComment
+    ForumQuestion "1" -- "*" ForumQuestionVote
+    Category "1" -- "*" Process
+    Category "1" -- "*" Content
+    Category "1" -- "*" Course
+    Activity "1" -- "*" Question
+    Question "1" -- "*" Answer
+    Course "1" -- "*" CourseLesson
+    Course "1" -- "*" UserCourse
+    UserCourse "1" -- "*" UserLessonProgress
+    Rank "1" -- "*" UserRank
+    User "1" -- "*" UserRank
+    User "1" -- "*" UserCourse
+```
+
+### 5.1.1 Entidades Complementares e Enumerações de Domínio
+
+| Entidade / Enum | Campos / Valores | Papel no Domínio |
+| :--- | :--- | :--- |
+| `Category` | `Id`, `Name` (único), `Description`, `CreatedAt` | Taxonomia única compartilhada por Processos, Conteúdos e Cursos. |
+| `Question` / `Answer` | `Question(Id, Text, ActivityId)` / `Answer(Id, Text, IsCorrect, QuestionId)` | Suporte a questões/respostas vinculadas diretamente à entidade `Activity`. |
+| `Course` / `CourseLesson` / `UserCourse` / `UserLessonProgress` | `Course(Id, Title, Description, ThumbnailUrl, Level, CategoryId, AuthorId)` + lições e progresso por matrícula | Estrutura de trilhas de cursos e acompanhamento de progresso por lição. |
+| `Rank` / `UserRank` | `Rank(Id, Name, Description, IconUrl, Color, MinXp, MaxXp)` / `UserRank(Id, UserId, RankId, AchievedAt)` | Faixas de classificação e histórico de evolução de patente dos colaboradores. |
+| `ForumQuestionVote` | `Id`, `ForumQuestionId`, `UserId`, `CreatedAt` | Controle de voto único por usuário em cada tópico do Fórum. |
+| `UserRole` | `Common = 0`, `Admin = 1` | Segregação estrita de acesso e endpoints de login. |
+| `ProcessStatus` / `ContentStatus` / `StoreRedemptionStatus` | `Pending = 0`, `Approved = 1`, `Rejected = 2` | Máquina de estados dos fluxos de homologação administrativa. |
+| `ContentType` | `CaseStudy = 0`, `Article = 1`, `CommonError = 2` | Classificação dos itens da Base de Conhecimento. |
+| `ActivityType` / `TechnicalLevel` | `Quiz = 0, OpenQuestion = 1` / `Beginner = 0, Intermediate = 1, Advanced = 2` | Metadados pedagógicos das atividades de treinamento. |
+| `BadgeRarity` | `Comum = 0`, `Raro = 1`, `Epico = 2`, `Lendario = 3` | Raridade visual e hierarquia dos emblemas. |
+
+### 5.1.2 Arquitetura de Classes — Camadas de Aplicação, Serviços e Repositórios
+
+```mermaid
+classDiagram
+    class IRepository~T~ {
+        <<interface>>
+        +GetByIdAsync(Guid id) Task~T?~
+        +GetAllAsync() Task~IEnumerable~T~~
+        +AddAsync(T entity) Task~T~
+        +UpdateAsync(T entity) Task
+        +DeleteAsync(Guid id) Task
+    }
+
+    class Repository~T~ {
+        #NextStepDbContext _context
+        #DbSet~T~ _dbSet
+    }
+
+    class IGeminiAiService {
+        <<interface>>
+        +bool IsConfigured
+        +GenerateQuizQuestionsAsync(...) Task~List~GeneratedQuizQuestionDto~?~
+        +GenerateLearningInsightAsync(...) Task~string?~
+        +GenerateUserProfileInsightAsync(...) Task~string?~
+        +GenerateBadgeSqlAsync(...) Task~string?~
+    }
+
+    class GeminiAiService {
+        -HttpClient _httpClient
+        -string _apiKey
+        -string _model
+        -CallGeminiAsync(...)
+        -CallInteractionsApiAsync(...)
+        -CallGenerateContentFallbackAsync(...)
+        -ExtractOutputText(string jsonBody)
+        -StripMarkdownCodeFences(string text)
+    }
+
+    class IBadgeService {
+        <<interface>>
+        +EvaluateAllBadgesReportsAsync() Task~int~
+    }
+
+    class BadgeSchedulerWorker {
+        -IServiceScopeFactory _scopeFactory
+        -TimeSpan Interval
+        #ExecuteAsync(CancellationToken) Task
+    }
+
+    IRepository~T~ <|.. Repository~T~
+    IGeminiAiService <|.. GeminiAiService
+    BadgeSchedulerWorker ..> IBadgeService : executa a cada 30s
 ```
 
 ### 5.2 Serviços de Aplicação / Infraestrutura (`NextStep.Infrastructure.Services`)
@@ -591,6 +672,19 @@ erDiagram
         uuid ProcessId FK
         uuid AuthorId FK
         timestamp CreatedAt
+    }
+
+    Questions {
+        uuid Id PK
+        text Text
+        uuid ActivityId FK
+    }
+
+    Answers {
+        uuid Id PK
+        text Text
+        boolean IsCorrect
+        uuid QuestionId FK
     }
 
     Quizzes {
@@ -802,6 +896,8 @@ erDiagram
     Categories ||--o{ Contents : "classifica"
     Categories ||--o{ Courses : "classifica"
     Activities ||--o{ Quizzes : "contem"
+    Activities ||--o{ Questions : "possui"
+    Questions ||--o{ Answers : "tem"
     Activities ||--o{ UserActivities : "possui"
     Quizzes ||--o{ QuizQuestions : "composto_por"
     QuizQuestions ||--o{ QuizOptions : "tem"
@@ -815,7 +911,19 @@ erDiagram
     UserCourses ||--o{ UserLessonProgresses : "progresso"
 ```
 
-### 6.2 Histórico de Migrations EF Core (`NextStep.Infrastructure/Migrations`)
+### 6.2 Restrições de Integridade, Índices Únicos e Políticas de Deleção
+
+| Tabela | Restrição / Índice | Política / Observação |
+| :--- | :--- | :--- |
+| `Users` | `UNIQUE (Email)` | Garante unicidade de conta; `CreatedAt` com default `CURRENT_TIMESTAMP`. |
+| `Categories` | `UNIQUE (Name)` | Impede duplicidade de categorias no catálogo corporativo. |
+| `ForumQuestionVotes` | `UNIQUE (ForumQuestionId, UserId)` | Garante no máximo 1 voto por usuário por tópico; `OnDelete(Cascade)` ao excluir tópico. |
+| `ForumComments` | FK `ForumQuestionId` → `ForumQuestions.Id` | `OnDelete(Cascade)` ao remover tópico do fórum. |
+| `NotificationReads` | `UNIQUE (UserId, NotificationId)` | Garante 1 registro de leitura por notificação/usuário; `OnDelete(Cascade)` com `Users`. |
+| `StoreRedemptions` | FK `UserId` → `Users.Id` / FK `ProductId` → `StoreProducts.Id` | `OnDelete(Cascade)` no usuário; `OnDelete(SetNull)` no produto preservando snapshot (`ProductTitle`, `Cost`). |
+| `DashboardConfigs` | `PK (Id)` com `ValueGeneratedNever()` | Registro singleton (`Id = 1`) para configuração global da Home. |
+
+### 6.3 Histórico de Migrations EF Core (`NextStep.Infrastructure/Migrations`)
 
 | Migration | Descrição |
 | :--- | :--- |
@@ -856,6 +964,24 @@ flowchart TD
     PARSE -->|JSON inválido / vazio| L3
     L3 --> OK_FB(["Retorna resultado estruturado com usedGemini = false"])
 ```
+
+### 7.1.1 Detalhes Técnicos da Execução, Parsing e Resiliência (`GeminiAiService.cs`)
+
+1. **Resolução de Configuração e Timeout:** `GEMINI_API_KEY` (com fallback para `Gemini:ApiKey`) e `GEMINI_MODEL` (com fallback para `Gemini:Model`, padrão `gemini-3.8-flash`). O `HttpClient` tipado é registrado via `AddHttpClient<IGeminiAiService, GeminiAiService>()` com timeout fixo de **45 segundos**.
+2. **Nível 1 — Interactions API (`POST /v1beta/interactions`):**
+   - Headers obrigatórios: `x-goog-api-key` e `Api-Revision: 2026-05-20`.
+   - Envia `store = false` (privacidade: não retém conversas no provedor).
+   - Para geração de atividades (`expectJson = true`), impõe `response_format` com `mime_type = "application/json"` e **JSON Schema estrito** (`questions[]` contendo `questionText`, `questionType` e `options[]`).
+   - Percorre sequencialmente os 7 modelos candidatos (sem duplicatas via `Distinct(OrdinalIgnoreCase)`), trocando o campo `"model"` dinamicamente via `ReplaceModelInJson`.
+   - Em falhas transitórias (**HTTP `503` ou `429`**), aguarda **1200 ms** e executa **1 retry automático** no mesmo modelo antes de avançar para o próximo modelo da cadeia.
+3. **Extração Resiliente de Saída (`ExtractOutputText` + `StripMarkdownCodeFences`):**
+   - Suporta **3 formatos de payload** da API: (a) campo direto `output_text` na raiz; (b) array `steps[]` filtrando `type == "model_output"` e concatenando `content[]` onde `type == "text"`; (c) fallback `outputs[]` concatenando `text`.
+   - Remove eventuais cercas de código Markdown (` ```json ... ``` `) antes de desserializar ou retornar SQL puro.
+4. **Nível 2 — Fallback `generateContent` (`POST /v1beta/models/{model}:generateContent`):**
+   - Acionado automaticamente se **todos os modelos** falharem na Interactions API.
+   - Percorre a mesma lista de 7 modelos enviando `system_instruction`, `contents` (`role: "user"`) e `generationConfig` com `temperature = 0.4` (e `responseMimeType = "application/json"` quando `expectJson = true`), extraindo o texto de `candidates[0].content.parts[].text`.
+5. **Nível 3 — Fallback Determinístico Local (`usedGemini = false`):**
+   - Acionado se `GEMINI_API_KEY` não estiver configurada, se ambos os níveis HTTP falharem ou se o JSON retornado não passar na pós-validação. Os controllers (`QuizzesController` e `BadgesController`) geram respostas estruturadas válidas localmente sem interromper a experiência do usuário.
 
 ### 7.2 Fluxo Sequencial — Insight Individual → Reforço Dirigido por IA
 
@@ -914,14 +1040,15 @@ Esses dados são exibidos em tempo real no quadro **Status do Ecossistema NextSt
 
 | Variável de Ambiente | Obrigatória | Descrição |
 | :--- | :---: | :--- |
-| `ConnectionStrings__DefaultConnection` ou `DATABASE_URL` | Sim | String de conexão PostgreSQL (suporta formato URI `postgres://` do Render). |
-| `Jwt__Key` / `JWT_SECRET` | Sim | Chave simétrica para assinatura dos tokens JWT Bearer. |
-| `GEMINI_API_KEY` | Recomendada | Chave da Google Gemini API. Se ausente, o sistema entra automaticamente em **Modo Fallback** sem indisponibilidade. |
-| `GEMINI_MODEL` | Opcional | Sobrescreve o modelo primário (padrão: `gemini-3.8-flash`). |
+| `ConnectionStrings__DefaultConnection` ou `DATABASE_URL` | Sim | String de conexão PostgreSQL (suporta formato URI `postgres://` do Render/Neon/Supabase com SSL automático). |
+| `JwtSettings__SecretKey` | Sim | Chave simétrica HMAC-SHA256 para assinatura dos tokens JWT Bearer (`JwtService.ResolveSecretKey`, mínimo 32 bytes com padding automático). |
+| `GEMINI_API_KEY` (ou `Gemini__ApiKey`) | Recomendada | Chave da Google Gemini API. Se ausente, o sistema entra automaticamente em **Modo Fallback** sem indisponibilidade. |
+| `GEMINI_MODEL` (ou `Gemini__Model`) | Opcional | Sobrescreve o modelo primário (padrão: `gemini-3.8-flash`). |
 | `ADMIN_RECOVERY_KEY` | Recomendada | Chave secreta usada exclusivamente pelo endpoint `POST /api/auth/admin-recovery` para recuperação emergencial de senha de administradores. |
 | `VITE_API_URL` (Frontend) | Sim (Build) | URL pública da API (ex.: `https://nextstep-tcc.onrender.com/api`). |
 
 ### Proteções Implementadas
 - **Anti duplo clique:** Componente `Button.tsx` com cooldown automático (1200ms para `submit`), travas síncronas `useRef` em formulários críticos (`Forum.tsx`) e deduplicação server-side de 5s em `ForumController.AddComment`.
-- **Autorização estrita:** `[Authorize(Roles = "Admin")]` em rotas administrativas, verificação de autoria (`AuthorId == currentUserId`) para edição na Base de Conhecimento/Erros Conhecidos e separação de endpoints de login.
-- **Tratamento global de erros:** Middleware global em `Program.cs` mapeando exceções para códigos HTTP adequados com `TraceId` estruturado.
+- **Autorização estrita e sessão resiliente:** `[Authorize(Roles = "Admin")]` em rotas administrativas, verificação de autoria (`AuthorId == currentUserId`) para edição na Base de Conhecimento/Erros Conhecidos, separação de endpoints de login e **auto-logout automático no frontend** quando o token JWT expira ou é invalidado (`401 Unauthorized`).
+- **Notificação em tempo real de conquistas:** Polling sincronizado (`UserContext.tsx`) detecta novos emblemas concedidos pelo `BadgeSchedulerWorker` e exibe o `BadgeUnlockModal` em tempo real ao colaborador.
+- **Tratamento global de erros:** Middleware global em `Program.cs` mapeando exceções (`UnauthorizedAccessException` → 401, `KeyNotFoundException` → 404, `InvalidOperationException`/`ArgumentException` → 400, demais → 500) com `TraceId` estruturado.

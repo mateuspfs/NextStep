@@ -4,6 +4,7 @@ import { usersApi } from '../../services/api'
 import { useApi } from '../../hooks/useApi'
 import Card from '../ui/Card'
 import Button from '../ui/Button'
+import PasswordInput from '../ui/PasswordInput'
 import Badge from '../ui/Badge'
 
 interface User {
@@ -187,8 +188,7 @@ export default function UsersTab() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Senha</label>
-                <input
-                  type="password"
+                <PasswordInput
                   value={newUser.password}
                   onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
                   required

@@ -4,6 +4,7 @@ import { X } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { authApi } from '../services/api'
 import Button from '../components/ui/Button'
+import PasswordInput from '../components/ui/PasswordInput'
 
 export default function Login() {
   const navigate = useNavigate()
@@ -73,8 +74,7 @@ export default function Login() {
 
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Senha</label>
-              <input
-                type="password"
+              <PasswordInput
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
