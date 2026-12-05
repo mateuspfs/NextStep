@@ -32,6 +32,7 @@ import {
   QuizDto,
   QuizMetricsDto,
   QuizSubmissionResult,
+  QuestionTypeCode,
   Badge as BadgeType,
 } from '../services/api'
 import { useApi } from '../hooks/useApi'
@@ -62,18 +63,44 @@ export default function Training() {
   const [technicalLevel, setTechnicalLevel] = useState<'Iniciante' | 'Intermediário' | 'Avançado'>('Intermediário')
   const [customXp, setCustomXp] = useState(50)
 
-  // Manual Activity / Multi-Question Quiz Creation Modal (Admin)
+  // Manual Activity / Multi-Question Quiz Creation Modal (Admin — suporta todos os tipos + misto)
+  type ManualQuestionDraft = {
+    questionType: QuestionTypeCode
+    questionText: string
+    options: string[]
+    correctIndex: number
+  }
+
+  const createManualQuestion = (type: QuestionTypeCode): ManualQuestionDraft => {
+    if (type === 'tf') {
+      return { questionType: 'tf', questionText: '', options: ['Verdadeiro', 'Falso'], correctIndex: 0 }
+    }
+    if (type === 'open') {
+      return { questionType: 'open', questionText: '', options: [''], correctIndex: 0 }
+    }
+    if (type === 'fill') {
+      return { questionType: 'fill', questionText: '', options: ['', '', '', ''], correctIndex: 0 }
+    }
+    if (type === 'drag') {
+      return { questionType: 'drag', questionText: '', options: ['', '', '', ''], correctIndex: 0 }
+    }
+    return { questionType: 'mc', questionText: '', options: ['', '', '', ''], correctIndex: 0 }
+  }
+
+  const QUESTION_TYPE_LABELS: Record<QuestionTypeCode, string> = {
+    mc: 'Múltipla Escolha',
+    tf: 'Verdadeiro ou Falso',
+    open: 'Pergunta Aberta (Dissertativa)',
+    fill: 'Preencher Lacunas',
+    drag: 'Arrastar e Soltar',
+  }
+
   const [showManualModal, setShowManualModal] = useState(false)
   const [manualTitle, setManualTitle] = useState('')
   const [manualDesc, setManualDesc] = useState('')
-  const [manualQuestions, setManualQuestions] = useState<
-    { questionText: string; options: string[]; correctIndex: number }[]
-  >([
-    {
-      questionText: '',
-      options: ['', '', '', ''],
-      correctIndex: 0,
-    },
+  const [manualNewQuestionType, setManualNewQuestionType] = useState<QuestionTypeCode>('mc')
+  const [manualQuestions, setManualQuestions] = useState<ManualQuestionDraft[]>([
+    createManualQuestion('mc'),
   ])
 
   // Real Quizzes from Database (/api/quizzes) & Interactive Quiz Player Modal
@@ -269,19 +296,35 @@ export default function Training() {
     })
   }
 
+  const getQuestionKind = (
+    q: QuizDto['questions'][number],
+    quizModality?: string
+  ): QuestionTypeCode => {
+    if (q.questionType && ['mc', 'tf', 'open', 'fill', 'drag'].includes(q.questionType)) {
+      if (q.questionType === 'mc' && q.options.length === 1 && q.options[0]?.optionText.includes('→')) {
+        return 'drag'
+      }
+      return q.questionType
+    }
+    if (q.options.length === 1 && q.options[0]?.optionText.includes('→')) {
+      return 'drag'
+    }
+    return getModalityKind(quizModality, q.options.length)
+  }
+
   const handleOpenQuizPlayer = async (quiz: QuizDto) => {
     setActiveQuizModal(quiz)
     const initialAnswers: Record<string, { optionId?: string; text?: string }> = {}
     const initialDragOrders: Record<string, string[]> = {}
 
-    if (getModalityKind(quiz.modality, quiz.questions[0]?.options.length ?? 0) === 'drag') {
-      quiz.questions.forEach((q) => {
+    quiz.questions.forEach((q) => {
+      if (getQuestionKind(q, quiz.modality) === 'drag') {
         const steps = extractDragSteps(q)
         const shuffled = shuffleDistinct(steps)
         initialDragOrders[q.id] = shuffled
         initialAnswers[q.id] = { text: shuffled.join(' → ') }
-      })
-    }
+      }
+    })
 
     setDragOrders(initialDragOrders)
     setQuizAnswers(initialAnswers)
@@ -629,6 +672,7 @@ export default function Training() {
                 <option value="Arrastar e Soltar">Arrastar e Soltar</option>
                 <option value="Preencher Lacunas">Preencher Lacunas</option>
                 <option value="Verdadeiro ou Falso">Verdadeiro ou Falso</option>
+                <option value="Misto">Misto (Múltiplos Tipos)</option>
               </select>
               {isAdmin && (
                 <select
@@ -872,15 +916,27 @@ export default function Training() {
         )}
       </div>
 
-      {/* Modal: Criar Quiz / Atividade Manualmente com Múltiplas Questões (Admin) */}
-      {showManualModal && isAdmin && (
+      {/* Modal: Criar Quiz / Atividade Manualmente com Múltiplas Questões (Todos os Tipos + Misto) */}
+      {showManualModal && isAdmin && (() => {
+        const distinctManualTypes = Array.from(new Set(manualQuestions.map((mq) => mq.questionType)))
+        const resolvedManualModality =
+          distinctManualTypes.length > 1
+            ? 'Misto (Múltiplos Tipos)'
+            : QUESTION_TYPE_LABELS[distinctManualTypes[0] || 'mc']
+
+        return (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <Card className="w-full max-w-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+          <Card className="w-full max-w-3xl p-6 space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
-                <h3 className="text-lg font-bold text-slate-900">Criar Novo Quiz Manualmente</h3>
-                <p className="text-xs text-slate-500">
-                  Cadastre múltiplas perguntas e marque a alternativa correta para cada questão
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-lg font-bold text-slate-900">Criar Nova Atividade Manualmente</h3>
+                  <Badge variant={distinctManualTypes.length > 1 ? 'warning' : 'info'}>
+                    {resolvedManualModality}
+                  </Badge>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Crie atividades de um único tipo ou misture Múltipla Escolha, Verdadeiro ou Falso, Perguntas Abertas, Preencher Lacunas e Arrastar e Soltar na mesma atividade.
                 </p>
               </div>
               <button onClick={() => setShowManualModal(false)} className="text-slate-400 hover:text-slate-700 text-lg">
@@ -892,27 +948,84 @@ export default function Training() {
                 e.preventDefault()
                 const lvlNum = technicalLevel === 'Iniciante' ? 0 : technicalLevel === 'Intermediário' ? 1 : 2
                 const kbMeta = kbSources.find((k) => k.title === knowledgeBase)
+
+                const builtQuestions = manualQuestions
+                  .filter((mq) => mq.questionText.trim())
+                  .map((mq) => {
+                    const text = mq.questionText.trim()
+                    if (mq.questionType === 'tf') {
+                      return {
+                        questionText: text,
+                        questionType: 'tf' as QuestionTypeCode,
+                        options: [
+                          { optionText: 'Verdadeiro', isCorrect: mq.correctIndex === 0 },
+                          { optionText: 'Falso', isCorrect: mq.correctIndex === 1 },
+                        ],
+                      }
+                    }
+                    if (mq.questionType === 'open') {
+                      const refAnswer = mq.options[0]?.trim() || 'Resposta técnica avaliada conforme conteúdo da base.'
+                      return {
+                        questionText: text,
+                        questionType: 'open' as QuestionTypeCode,
+                        options: [{ optionText: refAnswer, isCorrect: true }],
+                      }
+                    }
+                    if (mq.questionType === 'fill') {
+                      const qText = text.includes('___') ? text : `${text.replace(/\.$/, '')}: __________.`
+                      const cleanOpts = mq.options.map((o) => o.trim()).filter(Boolean)
+                      return {
+                        questionText: qText,
+                        questionType: 'fill' as QuestionTypeCode,
+                        options: cleanOpts.map((opt, idx) => ({
+                          optionText: opt,
+                          isCorrect: idx === 0,
+                        })),
+                      }
+                    }
+                    if (mq.questionType === 'drag') {
+                      const cleanSteps = mq.options.map((o) => o.trim()).filter(Boolean)
+                      return {
+                        questionText: text,
+                        questionType: 'drag' as QuestionTypeCode,
+                        options: [
+                          {
+                            optionText: cleanSteps.join(' → '),
+                            isCorrect: true,
+                          },
+                        ],
+                      }
+                    }
+                    return {
+                      questionText: text,
+                      questionType: 'mc' as QuestionTypeCode,
+                      options: mq.options
+                        .map((o) => o.trim())
+                        .filter(Boolean)
+                        .map((opt, idx) => ({
+                          optionText: opt,
+                          isCorrect: idx === mq.correctIndex,
+                        })),
+                    }
+                  })
+
+                if (builtQuestions.length === 0) {
+                  showToast('Adicione pelo menos 1 questão preenchida.', { type: 'error' })
+                  return
+                }
+
                 try {
                   const created = await quizzesApi.create(
                     {
-                      title: manualTitle.trim() || `Quiz: ${knowledgeBase}`,
+                      title: manualTitle.trim() || `Atividade: ${knowledgeBase}`,
                       description: manualDesc.trim() || `Avaliação técnica sobre ${knowledgeBase}`,
                       category: kbMeta?.categoryTag || 'Geral',
-                      modality: activityType,
+                      modality: resolvedManualModality,
                       sourceTitle: knowledgeBase,
                       xpAmount: customXp,
                       level: lvlNum,
-                      questions: manualQuestions
-                        .filter((mq) => mq.questionText.trim())
-                        .map((mq) => ({
-                          questionText: mq.questionText.trim(),
-                          options: mq.options
-                            .filter((opt) => opt.trim())
-                            .map((opt, idx) => ({
-                              optionText: opt.trim(),
-                              isCorrect: idx === mq.correctIndex,
-                            })),
-                        })),
+                      activityType: distinctManualTypes.length === 1 && distinctManualTypes[0] === 'open' ? 1 : 0,
+                      questions: builtQuestions,
                     },
                     token || undefined
                   )
@@ -920,72 +1033,141 @@ export default function Training() {
                   setShowManualModal(false)
                   setManualTitle('')
                   setManualDesc('')
+                  setManualQuestions([createManualQuestion('mc')])
+                  showToast('Atividade manual publicada com sucesso!', {
+                    type: 'success',
+                    subtitle: `${created.title} (${resolvedManualModality})`,
+                  })
                   handleOpenQuizPlayer(created)
                 } catch {
-                  setShowManualModal(false)
+                  // erro exibido pelo apiRequest
                 }
               }}
               className="space-y-4"
             >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Título do Quiz *</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Título da Atividade *</label>
                   <input
                     type="text"
                     required
                     value={manualTitle}
                     onChange={(e) => setManualTitle(e.target.value)}
-                    placeholder="Ex.: Quiz de Segurança e LGPD"
+                    placeholder="Ex.: Avaliação Prática de Segurança e LGPD"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Base Vinculada</label>
-                  <input
-                    type="text"
-                    readOnly
-                    value={`${knowledgeBase} (${activityType})`}
-                    className="w-full px-3 py-2 text-sm border border-slate-200 bg-slate-50 rounded-lg text-slate-600"
-                  />
+                  <select
+                    value={knowledgeBase}
+                    onChange={(e) => setKnowledgeBase(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 bg-white rounded-lg text-slate-700"
+                  >
+                    {kbSources.map((kb) => (
+                      <option key={kb.id} value={kb.title}>
+                        {kb.title} ({kb.categoryTag})
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Descrição / Instruções *</label>
-                <textarea
-                  rows={2}
-                  required
-                  value={manualDesc}
-                  onChange={(e) => setManualDesc(e.target.value)}
-                  placeholder="Objetivo técnico e orientações para responder o quiz..."
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Descrição / Instruções *</label>
+                  <textarea
+                    rows={2}
+                    required
+                    value={manualDesc}
+                    onChange={(e) => setManualDesc(e.target.value)}
+                    placeholder="Objetivo técnico e orientações para responder a atividade..."
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Nível Técnico</label>
+                    <select
+                      value={technicalLevel}
+                      onChange={(e) => setTechnicalLevel(e.target.value as typeof technicalLevel)}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                    >
+                      <option value="Iniciante">Iniciante</option>
+                      <option value="Intermediário">Intermediário</option>
+                      <option value="Avançado">Avançado</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Recompensa (NexP)</label>
+                    <input
+                      type="number"
+                      min={10}
+                      value={customXp}
+                      onChange={(e) => setCustomXp(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                </div>
               </div>
 
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
                   <h4 className="text-sm font-bold text-slate-900">
-                    Perguntas do Quiz ({manualQuestions.length})
+                    Questões da Atividade ({manualQuestions.length})
                   </h4>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      setManualQuestions((prev) => [
-                        ...prev,
-                        { questionText: '', options: ['', '', '', ''], correctIndex: 0 },
-                      ])
-                    }
-                  >
-                    + Adicionar Pergunta
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={manualNewQuestionType}
+                      onChange={(e) => setManualNewQuestionType(e.target.value as QuestionTypeCode)}
+                      className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-medium text-slate-700"
+                      title="Tipo da nova questão a adicionar"
+                    >
+                      <option value="mc">Múltipla Escolha</option>
+                      <option value="tf">Verdadeiro ou Falso</option>
+                      <option value="open">Pergunta Aberta (Dissertativa)</option>
+                      <option value="fill">Preencher Lacunas</option>
+                      <option value="drag">Arrastar e Soltar</option>
+                    </select>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        setManualQuestions((prev) => [...prev, createManualQuestion(manualNewQuestionType)])
+                      }
+                    >
+                      + Adicionar Questão
+                    </Button>
+                  </div>
                 </div>
 
                 {manualQuestions.map((mq, qIdx) => (
                   <div key={qIdx} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-blue-700">Questão #{qIdx + 1}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-blue-700">Questão #{qIdx + 1}</span>
+                        <select
+                          value={mq.questionType}
+                          onChange={(e) => {
+                            const nextType = e.target.value as QuestionTypeCode
+                            setManualQuestions((prev) =>
+                              prev.map((item, i) => {
+                                if (i !== qIdx) return item
+                                const fresh = createManualQuestion(nextType)
+                                return { ...fresh, questionText: item.questionText }
+                              })
+                            )
+                          }}
+                          className="px-2.5 py-1 text-xs font-semibold border border-blue-200 bg-blue-50 text-blue-800 rounded-lg"
+                        >
+                          <option value="mc">Múltipla Escolha</option>
+                          <option value="tf">Verdadeiro ou Falso</option>
+                          <option value="open">Pergunta Aberta (Dissertativa)</option>
+                          <option value="fill">Preencher Lacunas</option>
+                          <option value="drag">Arrastar e Soltar</option>
+                        </select>
+                      </div>
                       {manualQuestions.length > 1 && (
                         <button
                           type="button"
@@ -998,65 +1180,332 @@ export default function Training() {
                         </button>
                       )}
                     </div>
-                    <input
-                      type="text"
-                      required
-                      value={mq.questionText}
-                      onChange={(e) => {
-                        const val = e.target.value
-                        setManualQuestions((prev) =>
-                          prev.map((item, i) => (i === qIdx ? { ...item, questionText: val } : item))
-                        )
-                      }}
-                      placeholder="Digite o enunciado da pergunta..."
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-                    />
-                    <div className="space-y-2">
-                      <p className="text-[11px] text-slate-500">
-                        Preencha as alternativas e marque o botão de rádio na alternativa correta:
-                      </p>
-                      {mq.options.map((opt, oIdx) => (
-                        <div key={oIdx} className="flex items-center gap-2">
-                          <input
-                            type="radio"
-                            name={`correct-q-${qIdx}`}
-                            checked={mq.correctIndex === oIdx}
-                            onChange={() =>
-                              setManualQuestions((prev) =>
-                                prev.map((item, i) => (i === qIdx ? { ...item, correctIndex: oIdx } : item))
-                              )
-                            }
-                            title="Marcar como alternativa correta"
-                          />
-                          <input
-                            type="text"
-                            required={oIdx < 2}
-                            value={opt}
-                            onChange={(e) => {
-                              const val = e.target.value
+
+                    {/* Enunciado da questão */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-semibold text-slate-600">
+                          {mq.questionType === 'tf'
+                            ? 'Afirmação para julgar como Verdadeira ou Falsa *'
+                            : mq.questionType === 'fill'
+                            ? 'Frase com lacuna (use __________ onde a palavra deve ser preenchida) *'
+                            : mq.questionType === 'drag'
+                            ? 'Comando de ordenação (ex.: Ordene as etapas do fluxo na sequência correta) *'
+                            : mq.questionType === 'open'
+                            ? 'Pergunta dissertativa / aberta *'
+                            : 'Enunciado da pergunta *'}
+                        </label>
+                        {mq.questionType === 'fill' && (
+                          <button
+                            type="button"
+                            onClick={() =>
                               setManualQuestions((prev) =>
                                 prev.map((item, i) =>
                                   i === qIdx
                                     ? {
                                         ...item,
-                                        options: item.options.map((o, j) => (j === oIdx ? val : o)),
+                                        questionText: `${item.questionText}${item.questionText && !item.questionText.endsWith(' ') ? ' ' : ''}__________ `,
                                       }
                                     : item
                                 )
                               )
+                            }
+                            className="text-[11px] font-semibold text-blue-600 hover:underline"
+                          >
+                            + Inserir Lacuna (__________)
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        required
+                        value={mq.questionText}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          setManualQuestions((prev) =>
+                            prev.map((item, i) => (i === qIdx ? { ...item, questionText: val } : item))
+                          )
+                        }}
+                        placeholder={
+                          mq.questionType === 'tf'
+                            ? 'Ex.: Toda alteração em produção exige revisão técnica prévia.'
+                            : mq.questionType === 'fill'
+                            ? 'Ex.: Antes de publicar imagens na web, converta o perfil de cores para __________.'
+                            : mq.questionType === 'drag'
+                            ? 'Ex.: Arraste e ordene as etapas do atendimento a incidentes:'
+                            : mq.questionType === 'open'
+                            ? 'Ex.: Explique como isolar credenciais comprometidas seguindo a política de LGPD.'
+                            : 'Digite o enunciado da pergunta...'
+                        }
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+
+                    {/* Campos específicos por tipo de questão */}
+                    {mq.questionType === 'mc' && (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <p className="text-[11px] text-slate-500">
+                            Preencha as alternativas e marque o botão de rádio na alternativa correta:
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setManualQuestions((prev) =>
+                                prev.map((item, i) =>
+                                  i === qIdx ? { ...item, options: [...item.options, ''] } : item
+                                )
+                              )
+                            }
+                            className="text-[11px] font-semibold text-blue-600 hover:underline"
+                          >
+                            + Alternativa
+                          </button>
+                        </div>
+                        {mq.options.map((opt, oIdx) => (
+                          <div key={oIdx} className="flex items-center gap-2">
+                            <input
+                              type="radio"
+                              name={`correct-q-${qIdx}`}
+                              checked={mq.correctIndex === oIdx}
+                              onChange={() =>
+                                setManualQuestions((prev) =>
+                                  prev.map((item, i) => (i === qIdx ? { ...item, correctIndex: oIdx } : item))
+                                )
+                              }
+                              title="Marcar como alternativa correta"
+                            />
+                            <input
+                              type="text"
+                              required={oIdx < 2}
+                              value={opt}
+                              onChange={(e) => {
+                                const val = e.target.value
+                                setManualQuestions((prev) =>
+                                  prev.map((item, i) =>
+                                    i === qIdx
+                                      ? {
+                                          ...item,
+                                          options: item.options.map((o, j) => (j === oIdx ? val : o)),
+                                        }
+                                      : item
+                                  )
+                                )
+                              }}
+                              placeholder={`Alternativa ${String.fromCharCode(65 + oIdx)}${
+                                mq.correctIndex === oIdx ? ' (Correta)' : ''
+                              }`}
+                              className={`flex-1 px-3 py-1.5 text-xs border rounded-lg ${
+                                mq.correctIndex === oIdx
+                                  ? 'border-emerald-400 bg-emerald-50/40 font-semibold'
+                                  : 'border-slate-300 bg-white'
+                              }`}
+                            />
+                            {mq.options.length > 2 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setManualQuestions((prev) =>
+                                    prev.map((item, i) => {
+                                      if (i !== qIdx) return item
+                                      const nextOpts = item.options.filter((_, j) => j !== oIdx)
+                                      const nextCorrect =
+                                        item.correctIndex >= nextOpts.length ? 0 : item.correctIndex
+                                      return { ...item, options: nextOpts, correctIndex: nextCorrect }
+                                    })
+                                  )
+                                }
+                                className="text-slate-400 hover:text-red-600 px-1"
+                                title="Remover alternativa"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {mq.questionType === 'tf' && (
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] text-slate-500">Selecione qual é o gabarito correto:</p>
+                        <div className="grid grid-cols-2 gap-3">
+                          {[
+                            { idx: 0, label: 'Verdadeiro' },
+                            { idx: 1, label: 'Falso' },
+                          ].map((tf) => (
+                            <button
+                              key={tf.idx}
+                              type="button"
+                              onClick={() =>
+                                setManualQuestions((prev) =>
+                                  prev.map((item, i) => (i === qIdx ? { ...item, correctIndex: tf.idx } : item))
+                                )
+                              }
+                              className={`p-2.5 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1.5 ${
+                                mq.correctIndex === tf.idx
+                                  ? tf.idx === 0
+                                    ? 'bg-emerald-100 border-emerald-500 text-emerald-900'
+                                    : 'bg-red-100 border-red-500 text-red-900'
+                                  : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-100'
+                              }`}
+                            >
+                              {tf.idx === 0 ? (
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                              ) : (
+                                <XCircle className="w-4 h-4 text-red-500" />
+                              )}
+                              {tf.label} {mq.correctIndex === tf.idx ? '(Gabarito)' : ''}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {mq.questionType === 'open' && (
+                      <div className="space-y-1">
+                        <label className="block text-[11px] font-semibold text-emerald-800">
+                          Gabarito de Referência / Palavras-chave esperadas *
+                        </label>
+                        <textarea
+                          rows={2}
+                          required
+                          value={mq.options[0] || ''}
+                          onChange={(e) => {
+                            const val = e.target.value
+                            setManualQuestions((prev) =>
+                              prev.map((item, i) => (i === qIdx ? { ...item, options: [val] } : item))
+                            )
+                          }}
+                          placeholder="Escreva a resposta esperada (os termos principais serão usados como referência na correção)..."
+                          className="w-full px-3 py-2 text-xs border border-emerald-300 bg-emerald-50/30 rounded-lg"
+                        />
+                      </div>
+                    )}
+
+                    {mq.questionType === 'fill' && (
+                      <div className="space-y-2">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-emerald-800 mb-1">
+                            Palavra / Termo Correto que completa a lacuna *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={mq.options[0] || ''}
+                            onChange={(e) => {
+                              const val = e.target.value
+                              setManualQuestions((prev) =>
+                                prev.map((item, i) =>
+                                  i === qIdx
+                                    ? { ...item, options: item.options.map((o, j) => (j === 0 ? val : o)) }
+                                    : item
+                                )
+                              )
                             }}
-                            placeholder={`Alternativa ${String.fromCharCode(65 + oIdx)}${
-                              mq.correctIndex === oIdx ? ' (Correta)' : ''
-                            }`}
-                            className={`flex-1 px-3 py-1.5 text-xs border rounded-lg ${
-                              mq.correctIndex === oIdx
-                                ? 'border-emerald-400 bg-emerald-50/40 font-semibold'
-                                : 'border-slate-300 bg-white'
-                            }`}
+                            placeholder="Ex.: sRGB"
+                            className="w-full px-3 py-1.5 text-xs border border-emerald-400 bg-emerald-50/40 font-semibold rounded-lg"
                           />
                         </div>
-                      ))}
-                    </div>
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] text-slate-500">
+                            Palavras distratoras opcionais (aparecem no Banco de Palavras junto com a correta):
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            {[1, 2, 3].map((dIdx) => (
+                              <input
+                                key={dIdx}
+                                type="text"
+                                value={mq.options[dIdx] || ''}
+                                onChange={(e) => {
+                                  const val = e.target.value
+                                  setManualQuestions((prev) =>
+                                    prev.map((item, i) =>
+                                      i === qIdx
+                                        ? {
+                                            ...item,
+                                            options: item.options.map((o, j) => (j === dIdx ? val : o)),
+                                          }
+                                        : item
+                                    )
+                                  )
+                                }}
+                                placeholder={`Distrator ${dIdx} (opcional)`}
+                                className="px-2.5 py-1.5 text-xs border border-slate-300 bg-white rounded-lg"
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {mq.questionType === 'drag' && (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <p className="text-[11px] text-slate-500">
+                            Informe as etapas na <strong>ordem correta</strong> (serão embaralhadas automaticamente para o colaborador):
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setManualQuestions((prev) =>
+                                prev.map((item, i) =>
+                                  i === qIdx ? { ...item, options: [...item.options, ''] } : item
+                                )
+                              )
+                            }
+                            className="text-[11px] font-semibold text-blue-600 hover:underline"
+                          >
+                            + Adicionar Etapa
+                          </button>
+                        </div>
+                        {mq.options.map((step, sIdx) => (
+                          <div key={sIdx} className="flex items-center gap-2">
+                            <span className="w-6 h-6 rounded-full bg-blue-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                              {sIdx + 1}º
+                            </span>
+                            <input
+                              type="text"
+                              required={sIdx < 2}
+                              value={step}
+                              onChange={(e) => {
+                                const val = e.target.value
+                                setManualQuestions((prev) =>
+                                  prev.map((item, i) =>
+                                    i === qIdx
+                                      ? {
+                                          ...item,
+                                          options: item.options.map((o, j) => (j === sIdx ? val : o)),
+                                        }
+                                      : item
+                                  )
+                                )
+                              }}
+                              placeholder={`Etapa ${sIdx + 1} na sequência correta...`}
+                              className="flex-1 px-3 py-1.5 text-xs border border-slate-300 bg-white rounded-lg"
+                            />
+                            {mq.options.length > 2 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setManualQuestions((prev) =>
+                                    prev.map((item, i) =>
+                                      i === qIdx
+                                        ? { ...item, options: item.options.filter((_, j) => j !== sIdx) }
+                                        : item
+                                    )
+                                  )
+                                }
+                                className="text-slate-400 hover:text-red-600 px-1"
+                                title="Remover etapa"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -1065,12 +1514,13 @@ export default function Training() {
                 <Button type="button" variant="outline" onClick={() => setShowManualModal(false)}>
                   Cancelar
                 </Button>
-                <Button type="submit">Salvar e Publicar Quiz</Button>
+                <Button type="submit">Salvar e Publicar Atividade</Button>
               </div>
             </form>
           </Card>
         </div>
-      )}
+        )
+      })()}
 
       {/* Modal: Interactive Multi-Question Quiz Player */}
       {activeQuizModal && (
@@ -1320,13 +1770,18 @@ export default function Training() {
                 <p className="text-xs text-slate-600">{activeQuizModal.description}</p>
 
                 {activeQuizModal.questions.map((q, qIdx) => {
-                  const modKind = getModalityKind(activeQuizModal.modality, q.options.length)
+                  const modKind = getQuestionKind(q, activeQuizModal.modality)
                   return (
                     <div key={q.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                      <p className="font-bold text-slate-900 text-sm">
-                        <span className="text-blue-600 mr-1.5">Questão {qIdx + 1}:</span>
-                        {modKind === 'fill' && !isAdmin ? 'Complete a lacuna abaixo:' : q.questionText}
-                      </p>
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="font-bold text-slate-900 text-sm">
+                          <span className="text-blue-600 mr-1.5">Questão {qIdx + 1}:</span>
+                          {modKind === 'fill' && !isAdmin ? 'Complete a lacuna abaixo:' : q.questionText}
+                        </p>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 shrink-0">
+                          {QUESTION_TYPE_LABELS[modKind]}
+                        </span>
+                      </div>
 
                       {modKind === 'open' ? (
                         /* 1. PERGUNTAS ABERTAS / DISSERTATIVA */

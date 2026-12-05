@@ -394,14 +394,31 @@ public class QuizzesController : ControllerBase
 
         await _context.Activities.AddAsync(activity);
 
+        var distinctTypes = (request.Questions ?? new List<CreateQuizQuestionRequest>())
+            .Where(q => !string.IsNullOrWhiteSpace(q.QuestionType))
+            .Select(q => NormalizeQuestionTypeCode(q.QuestionType!))
+            .Where(t => !string.IsNullOrEmpty(t))
+            .Distinct()
+            .ToList();
+
+        var resolvedModality = distinctTypes.Count > 1
+            ? "Misto (Múltiplos Tipos)"
+            : distinctTypes.Count == 1
+                ? QuestionTypeCodeToModality(distinctTypes[0])
+                : (string.IsNullOrWhiteSpace(request.Modality) ? "Múltipla Escolha (Quiz)" : request.Modality.Trim());
+
+        var defaultQuestionType = NormalizeQuestionTypeCode(resolvedModality);
+        if (string.IsNullOrEmpty(defaultQuestionType)) defaultQuestionType = "mc";
+
         var quiz = new Quiz
         {
             Id = Guid.NewGuid(),
             Title = request.Title.Trim(),
+            Modality = resolvedModality,
             Description = BuildQuizMetadataDescription(
                 request.Description,
                 request.Category,
-                request.Modality,
+                resolvedModality,
                 request.SourceTitle
             ),
             ActivityId = activity.Id,
@@ -415,17 +432,22 @@ public class QuizzesController : ControllerBase
             foreach (var qReq in request.Questions)
             {
                 if (string.IsNullOrWhiteSpace(qReq.QuestionText)) continue;
+                var qTypeCode = NormalizeQuestionTypeCode(qReq.QuestionType);
+                if (string.IsNullOrEmpty(qTypeCode)) qTypeCode = defaultQuestionType;
+
                 var qq = new QuizQuestion
                 {
                     Id = Guid.NewGuid(),
                     QuizId = quiz.Id,
                     QuestionText = qReq.QuestionText.Trim(),
+                    QuestionType = qTypeCode,
                     CreatedAt = DateTime.UtcNow
                 };
 
                 var opts = new List<QuizOption>();
                 if (qReq.Options != null && qReq.Options.Count > 0)
                 {
+                    var optIndex = 0;
                     foreach (var optReq in qReq.Options)
                     {
                         if (string.IsNullOrWhiteSpace(optReq.OptionText)) continue;
@@ -435,6 +457,7 @@ public class QuizzesController : ControllerBase
                             QuizQuestionId = qq.Id,
                             OptionText = optReq.OptionText.Trim(),
                             IsCorrect = optReq.IsCorrect,
+                            OrderIndex = optIndex++,
                             CreatedAt = DateTime.UtcNow
                         });
                     }
@@ -508,12 +531,16 @@ public class QuizzesController : ControllerBase
             level,
             questionCount: 4);
 
+        var aiQuestionType = NormalizeQuestionTypeCode(modality);
+        if (string.IsNullOrEmpty(aiQuestionType)) aiQuestionType = "mc";
+
         var usedGemini = geminiQuestions != null && geminiQuestions.Count > 0;
         if (usedGemini)
         {
             generatedQuestions = geminiQuestions!.Select(gq => new CreateQuizQuestionRequest
             {
                 QuestionText = gq.QuestionText,
+                QuestionType = aiQuestionType,
                 Options = gq.Options.Select(o => new CreateQuizOptionRequest
                 {
                     OptionText = o.OptionText,
@@ -524,6 +551,10 @@ public class QuizzesController : ControllerBase
         else
         {
             generatedQuestions = BuildAiQuestionsForTopic(topic, category, modality, level);
+            foreach (var qItem in generatedQuestions)
+            {
+                qItem.QuestionType = aiQuestionType;
+            }
         }
 
         if (request.SaveToDatabase)
@@ -617,25 +648,31 @@ public class QuizzesController : ControllerBase
         int correctCount = 0;
         var questionFeedback = new List<object>();
 
-        // Detecta a modalidade do quiz para corrigir corretamente cada tipo
-        var quizModality = quiz.Activity?.Type == ActivityType.OpenQuestion ? "Perguntas Abertas" : "Múltipla Escolha";
-        if (!string.IsNullOrWhiteSpace(quiz.Description) && quiz.Description.Contains("||META||"))
+        // Detecta a modalidade do quiz a partir da coluna Modality (com fallback para ||META|| em registros legados)
+        var quizModality = !string.IsNullOrWhiteSpace(quiz.Modality)
+            ? quiz.Modality
+            : (quiz.Activity?.Type == ActivityType.OpenQuestion ? "Perguntas Abertas" : "Múltipla Escolha");
+        if (!string.IsNullOrWhiteSpace(quiz.Description) && quiz.Description.Contains("\n||META||"))
         {
-            var metaRaw = quiz.Description.Split("||META||", 2)[1];
-            var metaParts = metaRaw.Split('|');
-            if (metaParts.Length >= 2 && !string.IsNullOrWhiteSpace(metaParts[1]))
+            var metaRaw = quiz.Description.Split("\n||META||", 2)[1];
+            var metaParts = metaRaw.Split("||");
+            if (metaParts.Length >= 2 && !string.IsNullOrWhiteSpace(metaParts[1]) &&
+                (string.IsNullOrWhiteSpace(quiz.Modality) || quiz.Modality == "Múltipla Escolha (Quiz)"))
             {
                 quizModality = metaParts[1];
             }
         }
 
-        var isOpenModality = quizModality.Contains("Aberta", StringComparison.OrdinalIgnoreCase) ||
-                             quizModality.Contains("Dissertativa", StringComparison.OrdinalIgnoreCase);
-        var isDragModality = quizModality.Contains("Arrastar", StringComparison.OrdinalIgnoreCase);
-        var isFillBlankModality = quizModality.Contains("Lacuna", StringComparison.OrdinalIgnoreCase);
-
         foreach (var question in quiz.QuizQuestions)
         {
+            var (cleanQuestionText, decodedType) = DecodeQuestionText(question.QuestionText, quizModality, question.Options.Count);
+            var qType = !string.IsNullOrWhiteSpace(question.QuestionType) && question.QuestionType != "mc"
+                ? question.QuestionType
+                : decodedType;
+            var isOpenQuestion = qType == "open";
+            var isDragQuestion = qType == "drag";
+            var isFillBlankQuestion = qType == "fill";
+
             var submitted = request.Answers?.FirstOrDefault(a => a.QuestionId == question.Id);
             var correctOption = question.Options.FirstOrDefault(o => o.IsCorrect);
             bool isCorrect = false;
@@ -643,7 +680,7 @@ public class QuizzesController : ControllerBase
 
             if (submitted != null)
             {
-                if (submitted.SelectedOptionId.HasValue && !isDragModality && !isOpenModality)
+                if (submitted.SelectedOptionId.HasValue && !isDragQuestion && !isOpenQuestion)
                 {
                     var chosenOpt = question.Options.FirstOrDefault(o => o.Id == submitted.SelectedOptionId.Value);
                     if (chosenOpt != null)
@@ -656,7 +693,7 @@ public class QuizzesController : ControllerBase
                 {
                     userAnswerText = submitted.AnswerText.Trim();
 
-                    if (isDragModality && correctOption != null)
+                    if (isDragQuestion && correctOption != null)
                     {
                         var expectedSteps = SplitDragSteps(correctOption.OptionText);
                         var submittedSteps = SplitDragSteps(userAnswerText);
@@ -664,7 +701,7 @@ public class QuizzesController : ControllerBase
                                     expectedSteps.Count == submittedSteps.Count &&
                                     expectedSteps.SequenceEqual(submittedSteps);
                     }
-                    else if (isFillBlankModality && correctOption != null)
+                    else if (isFillBlankQuestion && correctOption != null)
                     {
                         var normUser = NormalizeTextForEval(userAnswerText);
                         var normCorrect = NormalizeTextForEval(correctOption.OptionText);
@@ -672,7 +709,7 @@ public class QuizzesController : ControllerBase
                                     (normUser == normCorrect ||
                                      (normUser.Length >= 4 && normCorrect.Contains(normUser)));
                     }
-                    else if (isOpenModality)
+                    else if (isOpenQuestion)
                     {
                         isCorrect = EvaluateOpenAnswer(userAnswerText, correctOption?.OptionText);
                     }
@@ -690,7 +727,7 @@ public class QuizzesController : ControllerBase
             questionFeedback.Add(new
             {
                 questionId = question.Id,
-                questionText = question.QuestionText,
+                questionText = cleanQuestionText,
                 userAnswer = userAnswerText,
                 correctAnswer = correctOption?.OptionText ?? "Resposta discursiva avaliada",
                 isCorrect
@@ -1073,7 +1110,9 @@ public class QuizzesController : ControllerBase
         var category = q.Activity?.Process?.Category?.Name
                        ?? q.Activity?.Content?.Category?.Name
                        ?? "Geral";
-        var modality = q.Activity?.Type == ActivityType.OpenQuestion ? "Dissertativa" : "Múltipla Escolha";
+        var modality = !string.IsNullOrWhiteSpace(q.Modality)
+            ? q.Modality
+            : (q.Activity?.Type == ActivityType.OpenQuestion ? "Perguntas Abertas" : "Múltipla Escolha (Quiz)");
         var sourceTitle = q.Activity?.Process?.Title ?? q.Activity?.Content?.Title ?? "Base de Conhecimento";
 
         if (rawDesc.Contains("\n||META||"))
@@ -1082,7 +1121,11 @@ public class QuizzesController : ControllerBase
             cleanDesc = parts[0];
             var metaParts = parts[1].Split("||");
             if (metaParts.Length >= 1 && !string.IsNullOrWhiteSpace(metaParts[0])) category = metaParts[0];
-            if (metaParts.Length >= 2 && !string.IsNullOrWhiteSpace(metaParts[1])) modality = metaParts[1];
+            if (metaParts.Length >= 2 && !string.IsNullOrWhiteSpace(metaParts[1]) &&
+                (string.IsNullOrWhiteSpace(q.Modality) || q.Modality == "Múltipla Escolha (Quiz)"))
+            {
+                modality = metaParts[1];
+            }
             if (metaParts.Length >= 3 && !string.IsNullOrWhiteSpace(metaParts[2])) sourceTitle = metaParts[2];
         }
 
@@ -1127,21 +1170,73 @@ public class QuizzesController : ControllerBase
             createdAt = DateTime.SpecifyKind(q.CreatedAt, DateTimeKind.Utc).ToString("O"),
             questions = (q.QuizQuestions ?? new List<QuizQuestion>())
                 .OrderBy(qq => qq.CreatedAt)
-                .Select(qq => new
+                .Select(qq =>
                 {
-                    id = qq.Id,
-                    questionText = qq.QuestionText,
-                    options = (qq.Options ?? new List<QuizOption>())
-                        .Select(o => new
-                        {
-                            id = o.Id,
-                            optionText = o.OptionText,
-                            isCorrect = o.IsCorrect
-                        })
-                        .ToList()
+                    var (cleanText, decodedType) = DecodeQuestionText(qq.QuestionText, modality, qq.Options?.Count ?? 0);
+                    var resolvedType = !string.IsNullOrWhiteSpace(qq.QuestionType) && qq.QuestionType != "mc"
+                        ? qq.QuestionType
+                        : decodedType;
+                    return new
+                    {
+                        id = qq.Id,
+                        questionText = cleanText,
+                        questionType = resolvedType,
+                        options = (qq.Options ?? new List<QuizOption>())
+                            .OrderBy(o => o.OrderIndex)
+                            .ThenBy(o => o.CreatedAt)
+                            .Select(o => new
+                            {
+                                id = o.Id,
+                                optionText = o.OptionText,
+                                isCorrect = o.IsCorrect,
+                                orderIndex = o.OrderIndex
+                            })
+                            .ToList()
+                    };
                 })
                 .ToList()
         };
+    }
+
+    private static string NormalizeQuestionTypeCode(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        var lower = raw.Trim().ToLowerInvariant();
+        if (lower == "open" || lower.Contains("aberta") || lower.Contains("dissertativa")) return "open";
+        if (lower == "drag" || lower.Contains("arrastar")) return "drag";
+        if (lower == "fill" || lower.Contains("lacuna")) return "fill";
+        if (lower == "tf" || lower.Contains("verdadeiro")) return "tf";
+        if (lower == "mc" || lower.Contains("múltipla") || lower.Contains("multipla")) return "mc";
+        return string.Empty;
+    }
+
+    private static string QuestionTypeCodeToModality(string code) => code switch
+    {
+        "open" => "Perguntas Abertas",
+        "drag" => "Arrastar e Soltar",
+        "fill" => "Preencher Lacunas",
+        "tf" => "Verdadeiro ou Falso",
+        _ => "Múltipla Escolha (Quiz)"
+    };
+
+    private static (string CleanText, string QuestionType) DecodeQuestionText(
+        string? rawText,
+        string fallbackModality,
+        int optionsCount)
+    {
+        var text = rawText ?? string.Empty;
+        var match = Regex.Match(text, @"^\|\|QTYPE:(mc|tf|open|fill|drag)\|\|");
+        if (match.Success)
+        {
+            return (text[match.Length..].Trim(), match.Groups[1].Value);
+        }
+
+        var inferred = NormalizeQuestionTypeCode(fallbackModality);
+        if (string.IsNullOrEmpty(inferred))
+        {
+            inferred = optionsCount == 0 ? "open" : "mc";
+        }
+        return (text, inferred);
     }
 
     private static string NormalizeTextForEval(string? input)
@@ -1598,6 +1693,7 @@ public class CreateQuizRequest
 public class CreateQuizQuestionRequest
 {
     public string QuestionText { get; set; } = string.Empty;
+    public string? QuestionType { get; set; }
     public List<CreateQuizOptionRequest> Options { get; set; } = new();
 }
 

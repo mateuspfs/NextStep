@@ -141,6 +141,7 @@ public class NextStepDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Title).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.Modality).HasMaxLength(100).HasDefaultValue("Múltipla Escolha (Quiz)").IsRequired();
             entity.HasOne(e => e.Activity).WithMany().HasForeignKey(e => e.ActivityId);
         });
 
@@ -149,6 +150,7 @@ public class NextStepDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.Property(e => e.QuestionText).IsRequired();
+            entity.Property(e => e.QuestionType).HasMaxLength(30).HasDefaultValue("mc").IsRequired();
             entity.HasOne(e => e.Quiz).WithMany(q => q.QuizQuestions).HasForeignKey(e => e.QuizId);
         });
 
@@ -157,6 +159,7 @@ public class NextStepDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.Property(e => e.OptionText).IsRequired();
+            entity.Property(e => e.OrderIndex).HasDefaultValue(0);
             entity.HasOne(e => e.QuizQuestion).WithMany(q => q.Options).HasForeignKey(e => e.QuizQuestionId);
         });
 

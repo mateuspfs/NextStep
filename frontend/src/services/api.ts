@@ -338,9 +338,12 @@ export interface QuizOptionDto {
   isCorrect: boolean
 }
 
+export type QuestionTypeCode = 'mc' | 'tf' | 'open' | 'fill' | 'drag'
+
 export interface QuizQuestionDto {
   id: string
   questionText: string
+  questionType?: QuestionTypeCode
   options: QuizOptionDto[]
 }
 
@@ -428,6 +431,7 @@ export interface CreateQuizData {
   activityType?: number
   questions: {
     questionText: string
+    questionType?: QuestionTypeCode
     options: { optionText: string; isCorrect: boolean }[]
   }[]
 }
