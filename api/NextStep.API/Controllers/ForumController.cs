@@ -213,7 +213,10 @@ public class ForumController : ControllerBase
         };
 
         await _context.ForumComments.AddAsync(comment);
-        question.Comments.Add(comment);
+        if (!question.Comments.Any(c => c.Id == comment.Id))
+        {
+            question.Comments.Add(comment);
+        }
 
         if (request.IsSolution)
         {
@@ -500,6 +503,7 @@ public class ForumController : ControllerBase
     private static object MapQuestion(ForumQuestion q, Guid? currentUserId)
     {
         var orderedComments = q.Comments
+            .DistinctBy(c => c.Id)
             .OrderBy(c => c.CreatedAt)
             .Select(c => new
             {
