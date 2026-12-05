@@ -12,6 +12,7 @@ public class GeneratedQuizOptionDto
 public class GeneratedQuizQuestionDto
 {
     public string QuestionText { get; set; } = string.Empty;
+    public string? QuestionType { get; set; }
     public List<GeneratedQuizOptionDto> Options { get; set; } = new();
 }
 

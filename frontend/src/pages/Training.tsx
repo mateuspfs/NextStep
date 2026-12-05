@@ -551,6 +551,7 @@ export default function Training() {
                       className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-500"
                     >
                       <option>Múltipla Escolha (Quiz)</option>
+                      <option>Misto (Múltiplos Tipos)</option>
                       <option>Perguntas Abertas</option>
                       <option>Arrastar e Soltar</option>
                       <option>Preencher Lacunas</option>

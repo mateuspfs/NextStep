@@ -522,30 +522,80 @@ public class QuizzesController : ControllerBase
             }
         }
 
+        // Se for atividade de reforço dirigido, enriquece o contexto do prompt do Gemini com a atividade original,
+        // o diagnóstico pedagógico e todas as questões erradas pelo colaborador/equipe.
+        var isReinforcement = (request.WrongQuestions != null && request.WrongQuestions.Count > 0) ||
+                              !string.IsNullOrWhiteSpace(request.ReinforcementContext);
+
+        if (isReinforcement)
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("=== ATIVIDADE DE REFORÇO DIRIGIDO (FOCO NOS ERROS DO COLABORADOR) ===");
+            sb.AppendLine($"Atividade original avaliada: {topic}");
+            if (!string.IsNullOrWhiteSpace(request.ReinforcementContext))
+            {
+                sb.AppendLine($"Diagnóstico pedagógico identificado: {request.ReinforcementContext.Trim()}");
+            }
+            if (request.WrongQuestions != null && request.WrongQuestions.Count > 0)
+            {
+                sb.AppendLine("Questões que o colaborador/equipe errou (e respectivos conceitos corretos):");
+                int idx = 1;
+                foreach (var wq in request.WrongQuestions.Take(8))
+                {
+                    if (string.IsNullOrWhiteSpace(wq.Question)) continue;
+                    sb.AppendLine($"{idx}. Pergunta errada: {wq.Question.Trim()}");
+                    if (!string.IsNullOrWhiteSpace(wq.CorrectAnswer))
+                    {
+                        sb.AppendLine($"   Conceito/Gabarito correto esperado: {wq.CorrectAnswer.Trim()}");
+                    }
+                    idx++;
+                }
+            }
+            sb.AppendLine("INSTRUÇÃO OBRIGATÓRIA: Crie NOVAS questões de reforço, didáticas e reformuladas (não copie literalmente os enunciados antigos), trabalhando exatamente os conceitos e lacunas dos erros acima, respeitando rigorosamente a modalidade solicitada.");
+            if (!string.IsNullOrWhiteSpace(sourceContent))
+            {
+                sb.AppendLine("\nConteúdo complementar da Base de Conhecimento:");
+                sb.AppendLine(sourceContent);
+            }
+            sourceContent = sb.ToString();
+        }
+
         List<CreateQuizQuestionRequest> generatedQuestions;
+        var questionCount = isReinforcement && request.WrongQuestions != null && request.WrongQuestions.Count > 0
+            ? Math.Clamp(request.WrongQuestions.Count, 3, 5)
+            : 4;
         var geminiQuestions = await _geminiAiService.GenerateQuizQuestionsAsync(
             topic,
             sourceContent,
             category,
             modality,
             level,
-            questionCount: 4);
+            questionCount: questionCount);
 
         var aiQuestionType = NormalizeQuestionTypeCode(modality);
-        if (string.IsNullOrEmpty(aiQuestionType)) aiQuestionType = "mc";
+        var isMixedModality = modality.Contains("Misto", StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrEmpty(aiQuestionType) && !isMixedModality) aiQuestionType = "mc";
 
         var usedGemini = geminiQuestions != null && geminiQuestions.Count > 0;
         if (usedGemini)
         {
-            generatedQuestions = geminiQuestions!.Select(gq => new CreateQuizQuestionRequest
+            generatedQuestions = geminiQuestions!.Select(gq =>
             {
-                QuestionText = gq.QuestionText,
-                QuestionType = aiQuestionType,
-                Options = gq.Options.Select(o => new CreateQuizOptionRequest
+                var qType = NormalizeQuestionTypeCode(gq.QuestionType);
+                if (string.IsNullOrEmpty(qType))
                 {
-                    OptionText = o.OptionText,
-                    IsCorrect = o.IsCorrect
-                }).ToList()
+                    qType = string.IsNullOrEmpty(aiQuestionType) ? "mc" : aiQuestionType;
+                }
+                return new CreateQuizQuestionRequest
+                {
+                    QuestionText = gq.QuestionText,
+                    QuestionType = qType,
+                    Options = gq.Options.Select(o => new CreateQuizOptionRequest
+                    {
+                        OptionText = o.OptionText,
+                        IsCorrect = o.IsCorrect
+                    }).ToList()
+                };
             }).ToList();
         }
         else
@@ -553,16 +603,26 @@ public class QuizzesController : ControllerBase
             generatedQuestions = BuildAiQuestionsForTopic(topic, category, modality, level);
             foreach (var qItem in generatedQuestions)
             {
-                qItem.QuestionType = aiQuestionType;
+                if (string.IsNullOrWhiteSpace(qItem.QuestionType))
+                {
+                    qItem.QuestionType = string.IsNullOrEmpty(aiQuestionType) ? "mc" : aiQuestionType;
+                }
             }
         }
 
         if (request.SaveToDatabase)
         {
+            var finalTitle = !string.IsNullOrWhiteSpace(request.CustomTitle)
+                ? request.CustomTitle.Trim()
+                : $"Quiz IA: {topic}";
+            var finalDescription = !string.IsNullOrWhiteSpace(request.CustomDescription)
+                ? request.CustomDescription.Trim()
+                : $"Avaliação gerada por IA a partir da base \"{topic}\" ({modality}).";
+
             var createReq = new CreateQuizRequest
             {
-                Title = $"Quiz IA: {topic}",
-                Description = $"Avaliação gerada por IA a partir da base \"{topic}\" ({modality}).",
+                Title = finalTitle,
+                Description = finalDescription,
                 Category = category,
                 Modality = modality,
                 SourceTitle = topic,
@@ -1308,6 +1368,65 @@ public class QuizzesController : ControllerBase
         string modality,
         int level)
     {
+        if (modality.Contains("Misto", StringComparison.OrdinalIgnoreCase))
+        {
+            return new List<CreateQuizQuestionRequest>
+            {
+                new()
+                {
+                    QuestionText = $"Com base em \"{topic}\" ({category}), qual é o objetivo central deste procedimento corporativo?",
+                    QuestionType = "mc",
+                    Options = new List<CreateQuizOptionRequest>
+                    {
+                        new() { OptionText = "Garantir padronização operacional, rastreabilidade e qualidade nas entregas da equipe.", IsCorrect = true },
+                        new() { OptionText = "Eliminar revisões técnicas e registros de auditoria.", IsCorrect = false },
+                        new() { OptionText = "Centralizar decisões sem documentação na Base de Conhecimento.", IsCorrect = false },
+                        new() { OptionText = "Aplicar alterações em produção sem testes prévios.", IsCorrect = false }
+                    }
+                },
+                new()
+                {
+                    QuestionText = $"Sobre \"{topic}\": Toda exceção ou falha identificada durante a execução deve ser registrada e validada conforme a Central de Erros Conhecidos.",
+                    QuestionType = "tf",
+                    Options = new List<CreateQuizOptionRequest>
+                    {
+                        new() { OptionText = "Verdadeiro", IsCorrect = true },
+                        new() { OptionText = "Falso", IsCorrect = false }
+                    }
+                },
+                new()
+                {
+                    QuestionText = $"Complete a lacuna sobre \"{topic}\": Na padronização de {category}, toda entrega crítica deve possuir registro de __________ e validação técnica.",
+                    QuestionType = "fill",
+                    Options = new List<CreateQuizOptionRequest>
+                    {
+                        new() { OptionText = "auditoria", IsCorrect = true },
+                        new() { OptionText = "improviso", IsCorrect = false },
+                        new() { OptionText = "descarte", IsCorrect = false },
+                        new() { OptionText = "anonimato", IsCorrect = false }
+                    }
+                },
+                new()
+                {
+                    QuestionText = $"Arraste e ordene as etapas na sequência correta de execução para \"{topic}\":",
+                    QuestionType = "drag",
+                    Options = new List<CreateQuizOptionRequest>
+                    {
+                        new() { OptionText = "Triagem de requisitos → Execução padronizada → Revisão técnica → Homologação e registro", IsCorrect = true }
+                    }
+                },
+                new()
+                {
+                    QuestionText = $"Explique com suas palavras qual conduta o colaborador deve adotar ao detectar um desvio crítico durante \"{topic}\".",
+                    QuestionType = "open",
+                    Options = new List<CreateQuizOptionRequest>
+                    {
+                        new() { OptionText = "Conter o impacto imediatamente, consultar a Central de Erros Conhecidos, registrar evidências e acionar a revisão técnica ou liderança.", IsCorrect = true }
+                    }
+                }
+            };
+        }
+
         if (modality.Contains("Aberta", StringComparison.OrdinalIgnoreCase) ||
             modality.Contains("Dissertativa", StringComparison.OrdinalIgnoreCase))
         {
@@ -1711,6 +1830,16 @@ public class GenerateAiQuizRequest
     public int Level { get; set; } = 1;
     public int XpAmount { get; set; } = 80;
     public bool SaveToDatabase { get; set; } = true;
+    public string? CustomTitle { get; set; }
+    public string? CustomDescription { get; set; }
+    public string? ReinforcementContext { get; set; }
+    public List<ReinforcementWrongQuestionItem>? WrongQuestions { get; set; }
+}
+
+public class ReinforcementWrongQuestionItem
+{
+    public string Question { get; set; } = string.Empty;
+    public string? CorrectAnswer { get; set; }
 }
 
 public class SubmitQuizAttemptRequest

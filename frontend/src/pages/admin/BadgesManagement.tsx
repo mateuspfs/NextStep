@@ -29,7 +29,7 @@ const DEFAULT_BADGE_SQL = `SELECT u."Id"
 FROM "Users" u
 LEFT JOIN "UserStats" s ON s."UserId" = u."Id"
 WHERE u."Role" = 0
-  AND (u."NexPoints" >= @RequiredPoints OR COALESCE(s."TotalXp", 0) >= @RequiredPoints)
+  AND (u."NexPoints" >= 500 OR COALESCE(s."TotalXp", 0) >= 500)
   AND NOT EXISTS (
       SELECT 1 FROM "UserBadges" ub
       WHERE ub."UserId" = u."Id" AND ub."BadgeId" = @BadgeId
@@ -138,7 +138,6 @@ export default function BadgesManagement() {
   const [editingBadge, setEditingBadge] = useState<BadgeType | null>(null)
   const [badgeName, setBadgeName] = useState('')
   const [badgeDesc, setBadgeDesc] = useState('')
-  const [badgePoints, setBadgePoints] = useState(250)
   const [badgeRarity, setBadgeRarity] = useState(0)
   const [badgeIconUrl, setBadgeIconUrl] = useState('')
   const [badgeCriteriaSql, setBadgeCriteriaSql] = useState(DEFAULT_BADGE_SQL)
@@ -187,7 +186,6 @@ export default function BadgesManagement() {
     setEditingBadge(null)
     setBadgeName('')
     setBadgeDesc('')
-    setBadgePoints(250)
     setBadgeRarity(0)
     setBadgeIconUrl('')
     setBadgeCriteriaSql(DEFAULT_BADGE_SQL)
@@ -198,7 +196,6 @@ export default function BadgesManagement() {
     setEditingBadge(b)
     setBadgeName(b.name)
     setBadgeDesc(b.description)
-    setBadgePoints(b.requiredPoints)
     setBadgeRarity(Number(b.rarity) || 0)
     setBadgeIconUrl(b.iconUrl || '')
     setBadgeCriteriaSql(b.criteria && b.criteria.trim().length > 0 ? b.criteria : DEFAULT_BADGE_SQL)
@@ -213,7 +210,7 @@ export default function BadgesManagement() {
       const payload = {
         name: badgeName.trim(),
         description: badgeDesc.trim(),
-        requiredPoints: Number(badgePoints) || 0,
+        requiredPoints: 0,
         rarity: Number(badgeRarity) || 0,
         iconUrl: badgeIconUrl.trim(),
         criteria: badgeCriteriaSql.trim() || DEFAULT_BADGE_SQL,
@@ -562,7 +559,7 @@ export default function BadgesManagement() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Nome do Emblema *</label>
                   <input
@@ -571,17 +568,6 @@ export default function BadgesManagement() {
                     value={badgeName}
                     onChange={(e) => setBadgeName(e.target.value)}
                     placeholder="Ex: Mestre 1000 NexPoints"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Meta (@RequiredPoints)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    required
-                    value={badgePoints}
-                    onChange={(e) => setBadgePoints(Number(e.target.value))}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                   />
                 </div>
@@ -607,7 +593,7 @@ export default function BadgesManagement() {
                   required
                   value={badgeDesc}
                   onChange={(e) => setBadgeDesc(e.target.value)}
-                  placeholder="Descrição exibida para o colaborador..."
+                  placeholder="Descrição exibida para o colaborador (também usada pela IA para gerar a query SQL)..."
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -624,7 +610,7 @@ export default function BadgesManagement() {
                       onClick={() => setBadgeCriteriaSql(DEFAULT_BADGE_SQL)}
                       className="text-[10px] font-semibold px-2 py-0.5 rounded bg-blue-100 text-blue-800 hover:bg-blue-200"
                     >
-                      NexPoints &gt;= @RequiredPoints
+                      NexPoints &gt;= 500
                     </button>
                     <button
                       type="button"
@@ -657,7 +643,7 @@ WHERE u."Role" = 0
                             {
                               name: badgeName.trim() || 'Emblema',
                               description: badgeDesc.trim() || badgeName.trim(),
-                              requiredPoints: Number(badgePoints) || 0,
+                              requiredPoints: 0,
                             },
                             token || undefined
                           )

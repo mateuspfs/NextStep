@@ -121,7 +121,7 @@ WHERE u.""Role"" = 0
 FROM ""Users"" u
 LEFT JOIN ""UserStats"" s ON s.""UserId"" = u.""Id""
 WHERE u.""Role"" = 0
-  AND (u.""NexPoints"" >= @RequiredPoints OR COALESCE(s.""TotalXp"", 0) >= @RequiredPoints)
+  AND (u.""NexPoints"" >= 500 OR COALESCE(s.""TotalXp"", 0) >= 500)
   AND NOT EXISTS (
       SELECT 1 FROM ""UserBadges"" ub
       WHERE ub.""UserId"" = u.""Id"" AND ub.""BadgeId"" = @BadgeId
@@ -140,7 +140,7 @@ WHERE u.""Role"" = 0
     [Authorize(Roles = "Admin")]
     public async Task<ActionResult<BadgeDto>> Create([FromBody] UpsertBadgeRequest request)
     {
-        var defaultSql = @"SELECT u.""Id"" FROM ""Users"" u LEFT JOIN ""UserStats"" s ON s.""UserId"" = u.""Id"" WHERE u.""Role"" = 0 AND (u.""NexPoints"" >= @RequiredPoints OR COALESCE(s.""TotalXp"", 0) >= @RequiredPoints) AND NOT EXISTS (SELECT 1 FROM ""UserBadges"" ub WHERE ub.""UserId"" = u.""Id"" AND ub.""BadgeId"" = @BadgeId)";
+        var defaultSql = @"SELECT u.""Id"" FROM ""Users"" u LEFT JOIN ""UserStats"" s ON s.""UserId"" = u.""Id"" WHERE u.""Role"" = 0 AND (u.""NexPoints"" >= 500 OR COALESCE(s.""TotalXp"", 0) >= 500) AND NOT EXISTS (SELECT 1 FROM ""UserBadges"" ub WHERE ub.""UserId"" = u.""Id"" AND ub.""BadgeId"" = @BadgeId)";
 
         var badge = new Badge
         {

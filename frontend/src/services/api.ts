@@ -483,6 +483,10 @@ export const quizzesApi = {
       level: number
       xpAmount: number
       saveToDatabase?: boolean
+      customTitle?: string
+      customDescription?: string
+      reinforcementContext?: string
+      wrongQuestions?: { question: string; correctAnswer?: string }[]
     },
     token?: string
   ) =>

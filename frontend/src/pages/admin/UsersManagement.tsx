@@ -398,10 +398,9 @@ export default function UsersManagement() {
         (q) => q.title.trim().toLowerCase() === insight.activityTitle.trim().toLowerCase()
       )
 
-      const modality = originalQuiz?.modality || insight.modality || 'Múltipla Escolha'
+      const modality = originalQuiz?.modality || insight.modality || 'Múltipla Escolha (Quiz)'
       const category = originalQuiz?.category || insight.category || 'Processos'
-      const level = originalQuiz?.level || insight.level || 1
-      const isDissertative = modality.toLowerCase().includes('dissert')
+      const level = originalQuiz?.level ?? insight.level ?? 1
 
       const baseItems =
         insight.wrongQaItems && insight.wrongQaItems.length > 0
@@ -411,68 +410,27 @@ export default function UsersManagement() {
               correctAnswer: 'Seguir rigorosamente o procedimento oficial documentado na NextStep.',
             }))
 
-      const questions = baseItems.map((item) => {
-        const matchedOrigQuestion = originalQuiz?.questions?.find(
-          (oq) => oq.questionText.trim().toLowerCase() === item.question.trim().toLowerCase()
-        )
-        if (matchedOrigQuestion && matchedOrigQuestion.options && matchedOrigQuestion.options.length > 0) {
-          return {
-            questionText: matchedOrigQuestion.questionText,
-            options: matchedOrigQuestion.options.map((o) => ({
-              optionText: o.optionText,
-              isCorrect: o.isCorrect,
-            })),
-          }
-        }
-
-        if (isDissertative) {
-          return {
-            questionText: item.question,
-            options: [
-              {
-                optionText: item.correctAnswer || 'Resposta esperada conforme documentação interna.',
-                isCorrect: true,
-              },
-            ],
-          }
-        }
-
-        return {
-          questionText: item.question,
-          options: [
-            {
-              optionText: item.correctAnswer || 'Aplicar o procedimento oficial homologado.',
-              isCorrect: true,
-            },
-            {
-              optionText: 'Ignorar a etapa de validação para ganhar velocidade operacional.',
-              isCorrect: false,
-            },
-            {
-              optionText: 'Delegar sem registrar o histórico ou evidências na plataforma.',
-              isCorrect: false,
-            },
-            {
-              optionText: 'Executar fora do padrão definido sem aprovação prévia.',
-              isCorrect: false,
-            },
-          ],
-        }
-      })
-
-      const createdQuiz = await quizzesApi.create(
+      const aiResponse = await quizzesApi.generateWithAi(
         {
-          title: `Reforço Dirigido: ${insight.activityTitle}`,
-          description: `Atividade de reforço (${modality}) gerada automaticamente a partir dos Insights de IA com foco nas questões erradas por ${insight.userName || 'colaborador'}.`,
+          topicTitle: insight.activityTitle,
           category,
           modality,
-          sourceTitle: insight.activityTitle,
-          xpAmount: originalQuiz?.xpAmount || 100,
           level,
-          questions,
+          xpAmount: originalQuiz?.xpAmount || 100,
+          saveToDatabase: true,
+          customTitle: `Reforço Dirigido: ${insight.activityTitle}`,
+          customDescription: `Atividade de reforço (${modality}) gerada com IA a partir das questões erradas por ${insight.userName || 'colaborador'} na atividade "${insight.activityTitle}".`,
+          reinforcementContext: insight.insightText,
+          wrongQuestions: baseItems.map((item) => ({
+            question: item.question,
+            correctAnswer: item.correctAnswer,
+          })),
         },
         token || undefined
       )
+
+      const createdQuiz = 'quiz' in aiResponse ? aiResponse.quiz : aiResponse
+      const usedGemini = 'usedGemini' in aiResponse ? aiResponse.usedGemini : false
 
       const targetUserIdsToAssign =
         insight.targetUserIds && insight.targetUserIds.length > 0
@@ -495,12 +453,15 @@ export default function UsersManagement() {
           ? ` e direcionada automaticamente para ${insight.userName || 'o colaborador'}`
           : ''
 
-      showToast('Atividade de reforço criada!', {
-        type: 'success',
-        subtitle: `Modalidade: ${modality}${assignedMsg}.`,
-      })
+      showToast(
+        usedGemini ? 'Atividade de reforço gerada com Gemini IA!' : 'Atividade de reforço criada!',
+        {
+          type: 'success',
+          subtitle: `Modalidade: ${modality}${assignedMsg}.`,
+        }
+      )
       setReinforcementFeedback(
-        `Atividade "${createdQuiz.title}" (${modality}) criada com as questões mais erradas${assignedMsg}!`
+        `Atividade "${createdQuiz.title}" (${modality}) gerada ${usedGemini ? 'com Gemini IA ' : ''}a partir das questões erradas${assignedMsg}!`
       )
       setTimeout(() => setReinforcementFeedback(null), 6000)
     } catch (err) {

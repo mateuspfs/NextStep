@@ -89,7 +89,7 @@ export default function NexP() {
 FROM "Users" u
 LEFT JOIN "UserStats" s ON s."UserId" = u."Id"
 WHERE u."Role" = 0
-  AND (u."NexPoints" >= @RequiredPoints OR COALESCE(s."TotalXp", 0) >= @RequiredPoints)
+  AND (u."NexPoints" >= 500 OR COALESCE(s."TotalXp", 0) >= 500)
   AND NOT EXISTS (
       SELECT 1 FROM "UserBadges" ub
       WHERE ub."UserId" = u."Id" AND ub."BadgeId" = @BadgeId
@@ -99,7 +99,6 @@ WHERE u."Role" = 0
   const [showBadgeForm, setShowBadgeForm] = useState(false)
   const [badgeName, setBadgeName] = useState('')
   const [badgeDesc, setBadgeDesc] = useState('')
-  const [badgePoints, setBadgePoints] = useState(200)
   const [badgeRarity, setBadgeRarity] = useState(0)
   const [badgeIconUrl, setBadgeIconUrl] = useState('')
   const [badgeCriteriaSql, setBadgeCriteriaSql] = useState(DEFAULT_BADGE_SQL)
@@ -319,7 +318,6 @@ WHERE u."Role" = 0
     setEditingBadge(null)
     setBadgeName('')
     setBadgeDesc('')
-    setBadgePoints(250)
     setBadgeRarity(0)
     setBadgeIconUrl('')
     setBadgeCriteriaSql(DEFAULT_BADGE_SQL)
@@ -330,7 +328,6 @@ WHERE u."Role" = 0
     setEditingBadge(b)
     setBadgeName(b.name)
     setBadgeDesc(b.description)
-    setBadgePoints(b.requiredPoints)
     setBadgeRarity(Number(b.rarity) || 0)
     setBadgeIconUrl(b.iconUrl || '')
     setBadgeCriteriaSql(b.criteria && b.criteria.trim().length > 0 ? b.criteria : DEFAULT_BADGE_SQL)
@@ -368,7 +365,7 @@ WHERE u."Role" = 0
           {
             name: badgeName.trim(),
             description: badgeDesc.trim(),
-            requiredPoints: Number(badgePoints) || 0,
+            requiredPoints: 0,
             rarity: Number(badgeRarity) || 0,
             iconUrl: badgeIconUrl.trim() || undefined,
             criteria: badgeCriteriaSql.trim() || DEFAULT_BADGE_SQL,
@@ -384,7 +381,7 @@ WHERE u."Role" = 0
           {
             name: badgeName.trim(),
             description: badgeDesc.trim(),
-            requiredPoints: Number(badgePoints) || 0,
+            requiredPoints: 0,
             rarity: Number(badgeRarity) || 0,
             iconUrl: badgeIconUrl.trim() || undefined,
             criteria: badgeCriteriaSql.trim() || DEFAULT_BADGE_SQL,
@@ -1100,22 +1097,13 @@ WHERE u."Role" = 0
                     Worker Schedule Ativo (a cada 30s)
                   </span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <input
                     type="text"
                     required
                     value={badgeName}
                     onChange={(e) => setBadgeName(e.target.value)}
                     placeholder="Nome do Emblema"
-                    className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    required
-                    value={badgePoints}
-                    onChange={(e) => setBadgePoints(Number(e.target.value))}
-                    placeholder="Meta / @RequiredPoints"
                     className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                   />
                   <select
@@ -1147,20 +1135,10 @@ WHERE u."Role" = 0
                     <div className="flex flex-wrap gap-1">
                       <button
                         type="button"
-                        onClick={() =>
-                          setBadgeCriteriaSql(`SELECT u."Id"
-FROM "Users" u
-LEFT JOIN "UserStats" s ON s."UserId" = u."Id"
-WHERE u."Role" = 0
-  AND (u."NexPoints" >= @RequiredPoints OR COALESCE(s."TotalXp", 0) >= @RequiredPoints)
-  AND NOT EXISTS (
-      SELECT 1 FROM "UserBadges" ub
-      WHERE ub."UserId" = u."Id" AND ub."BadgeId" = @BadgeId
-  )`)
-                        }
+                        onClick={() => setBadgeCriteriaSql(DEFAULT_BADGE_SQL)}
                         className="text-[10px] font-semibold px-2 py-0.5 rounded bg-blue-100 text-blue-800 hover:bg-blue-200"
                       >
-                        Template: NexPoints &gt;= @RequiredPoints
+                        Template: NexPoints &gt;= 500
                       </button>
                       <button
                         type="button"
@@ -1193,7 +1171,7 @@ WHERE u."Role" = 0
                               {
                                 name: badgeName.trim() || 'Emblema',
                                 description: badgeDesc.trim() || badgeName.trim(),
-                                requiredPoints: Number(badgePoints) || 0,
+                                requiredPoints: 0,
                               },
                               token || undefined
                             )
@@ -1271,12 +1249,11 @@ WHERE u."Role" = 0
                     required
                     value={badgeCriteriaSql}
                     onChange={(e) => setBadgeCriteriaSql(e.target.value)}
-                    placeholder='SELECT u."Id" FROM "Users" u WHERE u."Role" = 0 AND u."NexPoints" >= @RequiredPoints ...'
+                    placeholder='SELECT u."Id" FROM "Users" u WHERE u."Role" = 0 AND ...'
                     className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-slate-900 text-emerald-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                   <p className="text-[11px] text-slate-500">
-                    Parâmetros injetados automaticamente pelo Worker: <code>@BadgeId</code> (ID deste emblema) e{' '}
-                    <code>@RequiredPoints</code> (valor preenchido no campo de meta acima). A query deve retornar a coluna{' '}
+                    Parâmetro injetado automaticamente pelo Worker: <code>@BadgeId</code> (ID deste emblema). A query define todos os critérios e deve retornar a coluna{' '}
                     <code>u."Id"</code> dos usuários elegíveis.
                   </p>
                 </div>

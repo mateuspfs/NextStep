@@ -65,26 +65,35 @@ public class GeminiAiService : IGeminiAiService
         }
 
         var levelLabel = level == 0 ? "Iniciante" : level == 1 ? "Intermediário" : "Avançado";
-        var isTrueFalse = modality.Contains("Verdadeiro", StringComparison.OrdinalIgnoreCase);
-        var isOpen = modality.Contains("Aberta", StringComparison.OrdinalIgnoreCase) ||
-                     modality.Contains("Dissertativa", StringComparison.OrdinalIgnoreCase);
-        var isFillBlank = modality.Contains("Lacuna", StringComparison.OrdinalIgnoreCase);
-        var isDragAndDrop = modality.Contains("Arrastar", StringComparison.OrdinalIgnoreCase);
+        var isMixed = modality.Contains("Misto", StringComparison.OrdinalIgnoreCase);
+        var isTrueFalse = !isMixed && modality.Contains("Verdadeiro", StringComparison.OrdinalIgnoreCase);
+        var isOpen = !isMixed && (modality.Contains("Aberta", StringComparison.OrdinalIgnoreCase) ||
+                                  modality.Contains("Dissertativa", StringComparison.OrdinalIgnoreCase));
+        var isFillBlank = !isMixed && modality.Contains("Lacuna", StringComparison.OrdinalIgnoreCase);
+        var isDragAndDrop = !isMixed && modality.Contains("Arrastar", StringComparison.OrdinalIgnoreCase);
 
-        var modalityRules = isTrueFalse
-            ? "MODALIDADE VERDADEIRO OU FALSO: Cada questão deve apresentar uma afirmação objetiva e clara sobre o conteúdo. " +
+        var modalityRules = isMixed
+            ? "MODALIDADE MISTA (MÚLTIPLOS TIPOS NA MESMA ATIVIDADE): Varie o campo 'questionType' entre as questões geradas usando tipos DIFERENTES entre: 'mc', 'tf', 'fill', 'drag' e 'open' (por exemplo: 1 de múltipla escolha 'mc', 1 de verdadeiro ou falso 'tf', 1 de preencher lacunas 'fill', 1 de arrastar e soltar 'drag' e/ou 1 dissertativa 'open'). " +
+              "Regras OBRIGATÓRIAS por 'questionType':\n" +
+              "- Se questionType = 'mc': 4 alternativas plausíveis, 1 com isCorrect = true e 3 com isCorrect = false.\n" +
+              "- Se questionType = 'tf': afirmação objetiva e EXATAMENTE 2 opções ('Verdadeiro' e 'Falso'), 1 com isCorrect = true.\n" +
+              "- Se questionType = 'fill': 'questionText' DEVE conter '__________' (10 underscores) e 'options' deve ter 4 termos curtos (1 com isCorrect = true e 3 distratores).\n" +
+              "- Se questionType = 'drag': pedir para ordenar 4 etapas e 'options' deve ter EXATAMENTE 1 item com isCorrect = true contendo as 4 etapas na ordem correta separadas por ' → ' (sem números).\n" +
+              "- Se questionType = 'open': pergunta aberta/discursiva e 'options' com EXATAMENTE 1 item (isCorrect = true) contendo o gabarito de referência."
+            : isTrueFalse
+            ? "MODALIDADE VERDADEIRO OU FALSO: Use questionType = 'tf' em todas as questões. Cada questão deve apresentar uma afirmação objetiva e clara sobre o conteúdo. " +
               "O array 'options' DEVE conter EXATAMENTE 2 opções com 'optionText' igual a 'Verdadeiro' e 'Falso' (sem explicação extra no texto da opção), " +
               "sendo EXATAMENTE 1 marcada com isCorrect = true e a outra isCorrect = false. Varie entre afirmações verdadeiras e falsas."
             : isOpen
-            ? "MODALIDADE PERGUNTAS ABERTAS (DISSERTATIVA): Cada questão deve ser uma pergunta técnica aberta/discursiva que exija explicação do colaborador. " +
+            ? "MODALIDADE PERGUNTAS ABERTAS (DISSERTATIVA): Use questionType = 'open' em todas as questões. Cada questão deve ser uma pergunta técnica aberta/discursiva que exija explicação do colaborador. " +
               "O array 'options' DEVE conter EXATAMENTE 1 item com isCorrect = true contendo o gabarito esperado de referência (2 a 3 frases objetivas com os conceitos-chave esperados)."
             : isFillBlank
-            ? "MODALIDADE PREENCHER LACUNAS: Cada 'questionText' DEVE ser uma frase objetiva contendo exatamente '__________' (10 underscores) no lugar de um termo/palavra-chave omitido do texto. " +
+            ? "MODALIDADE PREENCHER LACUNAS: Use questionType = 'fill' em todas as questões. Cada 'questionText' DEVE ser uma frase objetiva contendo exatamente '__________' (10 underscores) no lugar de um termo/palavra-chave omitido do texto. " +
               "O array 'options' DEVE conter EXATAMENTE 4 termos/palavras curtas (1 a 4 palavras cada), sendo EXATAMENTE 1 com isCorrect = true (a palavra/termo exato que completa a lacuna) e 3 distratores plausíveis com isCorrect = false."
             : isDragAndDrop
-            ? "MODALIDADE ARRASTAR E SOLTAR (ORDENAÇÃO DE ETAPAS): Cada 'questionText' deve pedir para o colaborador ordenar na sequência correta 4 etapas/passos do tema ou procedimento. " +
+            ? "MODALIDADE ARRASTAR E SOLTAR (ORDENAÇÃO DE ETAPAS): Use questionType = 'drag' em todas as questões. Cada 'questionText' deve pedir para o colaborador ordenar na sequência correta 4 etapas/passos do tema ou procedimento. " +
               "O array 'options' DEVE conter EXATAMENTE 1 item com isCorrect = true cujo 'optionText' contém as 4 etapas na ORDEM CORRETA separadas exatamente por ' → ' (espaço, seta →, espaço), SEM números na frente (exemplo: 'Identificar o incidente → Isolar credenciais afetadas → Aplicar correção técnica → Documentar lições aprendidas')."
-            : "MODALIDADE MÚLTIPLA ESCOLHA: Cada questão deve ter EXATAMENTE 4 alternativas plausíveis, sendo EXATAMENTE 1 com isCorrect = true e 3 incorretas (isCorrect = false).";
+            : "MODALIDADE MÚLTIPLA ESCOLHA: Use questionType = 'mc' em todas as questões. Cada questão deve ter EXATAMENTE 4 alternativas plausíveis, sendo EXATAMENTE 1 com isCorrect = true e 3 incorretas (isCorrect = false).";
 
         var cleanContext = string.IsNullOrWhiteSpace(sourceContent)
             ? $"Tema corporativo: {topicTitle} (Categoria: {category})."
@@ -94,14 +103,14 @@ public class GeminiAiService : IGeminiAiService
             "Você é um especialista corporativo em treinamento e gestão do conhecimento da plataforma NextStep. " +
             "Gere questões didáticas, claras, em Português do Brasil (PT-BR), baseadas fielmente no conteúdo fornecido. " +
             "Retorne exclusivamente um objeto JSON válido no formato: " +
-            "{\"questions\": [{\"questionText\": \"...\", \"options\": [{\"optionText\": \"...\", \"isCorrect\": true}]}]}.";
+            "{\"questions\": [{\"questionText\": \"...\", \"questionType\": \"mc|tf|open|fill|drag\", \"options\": [{\"optionText\": \"...\", \"isCorrect\": true}]}]}.";
 
         var userPrompt =
             $"Crie exatamente {questionCount} questões de treinamento corporativo sobre o tema \"{topicTitle}\" " +
             $"(Categoria: {category}, Nível Técnico: {levelLabel}, Modalidade: {modality}).\n\n" +
             $"Regras obrigatórias da modalidade:\n{modalityRules}\n\n" +
             $"Conteúdo de referência da Base de Conhecimento:\n{cleanContext}\n\n" +
-            "Responda APENAS com o JSON válido no formato {\"questions\": [{\"questionText\": string, \"options\": [{\"optionText\": string, \"isCorrect\": boolean}]}]}.";
+            "Responda APENAS com o JSON válido no formato {\"questions\": [{\"questionText\": string, \"questionType\": \"mc\"|\"tf\"|\"open\"|\"fill\"|\"drag\", \"options\": [{\"optionText\": string, \"isCorrect\": boolean}]}]}.";
 
         var payload = new
         {
@@ -127,6 +136,7 @@ public class GeminiAiService : IGeminiAiService
                                 properties = new
                                 {
                                     questionText = new { type = "string" },
+                                    questionType = new { type = "string" },
                                     options = new
                                     {
                                         type = "array",
@@ -168,7 +178,17 @@ public class GeminiAiService : IGeminiAiService
 
             foreach (var q in validQuestions)
             {
-                if (isTrueFalse)
+                var qType = isMixed
+                    ? (q.QuestionType?.Trim().ToLowerInvariant() ?? "mc")
+                    : (isTrueFalse ? "tf" : isOpen ? "open" : isDragAndDrop ? "drag" : isFillBlank ? "fill" : "mc");
+
+                if (qType is not ("mc" or "tf" or "open" or "fill" or "drag"))
+                {
+                    qType = "mc";
+                }
+                q.QuestionType = qType;
+
+                if (qType == "tf")
                 {
                     var trueOpt = q.Options.FirstOrDefault(o => o.OptionText.Trim().StartsWith("Verdadeiro", StringComparison.OrdinalIgnoreCase));
                     var falseOpt = q.Options.FirstOrDefault(o => o.OptionText.Trim().StartsWith("Falso", StringComparison.OrdinalIgnoreCase));
@@ -179,7 +199,7 @@ public class GeminiAiService : IGeminiAiService
                         new() { OptionText = "Falso", IsCorrect = !isTrueCorrect }
                     };
                 }
-                else if (isOpen)
+                else if (qType == "open")
                 {
                     var refOpt = q.Options.FirstOrDefault(o => o.IsCorrect) ?? q.Options[0];
                     q.Options = new List<GeneratedQuizOptionDto>
@@ -187,7 +207,7 @@ public class GeminiAiService : IGeminiAiService
                         new() { OptionText = refOpt.OptionText.Trim(), IsCorrect = true }
                     };
                 }
-                else if (isDragAndDrop)
+                else if (qType == "drag")
                 {
                     var correctSeq = q.Options.FirstOrDefault(o => o.IsCorrect && o.OptionText.Contains("→"));
                     if (correctSeq != null)
@@ -206,7 +226,7 @@ public class GeminiAiService : IGeminiAiService
                         };
                     }
                 }
-                else if (isFillBlank)
+                else if (qType == "fill")
                 {
                     if (!q.QuestionText.Contains("___"))
                     {
@@ -284,26 +304,48 @@ public class GeminiAiService : IGeminiAiService
             return null;
 
         var systemInstruction =
-            "Você é um especialista em PostgreSQL da plataforma NextStep. " +
-            "Gere APENAS uma consulta SQL SELECT válida para PostgreSQL (com aspas duplas em tabelas e colunas PascalCase) que retorna u.\"Id\" dos usuários elegíveis para o emblema. " +
-            "Tabelas e colunas disponíveis:\n" +
-            "- \"Users\" (u): \"Id\" (uuid), \"Role\" (int: 0=User, 1=Admin), \"NexPoints\" (int)\n" +
-            "- \"UserStats\" (s): \"UserId\" (uuid), \"TotalXp\" (int), \"ActivitiesCompleted\" (int), \"CurrentStreak\" (int), \"LongestStreak\" (int)\n" +
-            "- \"UserBadges\" (ub): \"UserId\" (uuid), \"BadgeId\" (uuid)\n" +
-            "- \"Processes\" (p): \"Id\" (uuid), \"AuthorId\" (uuid), \"Status\" (int: 0=Pending, 1=Approved, 2=Rejected)\n" +
-            "- \"Contents\" (c): \"Id\" (uuid), \"AuthorId\" (uuid), \"Status\" (int: 0=Pending, 1=Approved, 2=Rejected)\n" +
-            "- \"LearningLogs\" (l): \"UserId\" (uuid), \"Action\" (text), \"CreatedAt\" (timestamp)\n" +
-            "REGRAS OBRIGATÓRIAS:\n" +
-            "1. Retorne SOMENTE o SELECT puro, sem ponto e vírgula, sem comentários, sem markdown.\n" +
-            "2. Filtre sempre u.\"Role\" = 0.\n" +
-            "3. Inclua sempre AND NOT EXISTS (SELECT 1 FROM \"UserBadges\" ub WHERE ub.\"UserId\" = u.\"Id\" AND ub.\"BadgeId\" = @BadgeId).\n" +
-            "4. Você pode usar os parâmetros @BadgeId e @RequiredPoints quando fizer sentido.";
+            "Você é um arquiteto especialista em PostgreSQL da plataforma corporativa NextStep.\n" +
+            "Sua tarefa é gerar APENAS uma consulta SQL SELECT válida para PostgreSQL (usando aspas duplas em TODAS as tabelas e colunas PascalCase) " +
+            "que retorne a coluna u.\"Id\" (uuid) dos colaboradores elegíveis para ganhar o emblema.\n\n" +
+            "=== ESPECIFICAÇÃO COMPLETA DO BANCO DE DADOS (PostgreSQL) ===\n" +
+            "1. \"Users\" (u) — Contas de usuários da plataforma:\n" +
+            "   - \"Id\" (uuid PK), \"FullName\" (varchar), \"Email\" (varchar), \"Role\" (int: 0=Usuário Comum, 1=Admin), \"NexPoints\" (int), \"CreatedAt\" (timestamp)\n" +
+            "2. \"UserStats\" (s) — Estatísticas consolidadas de gamificação por usuário (1:1 com Users):\n" +
+            "   - \"Id\" (uuid PK), \"UserId\" (uuid FK->Users.Id), \"TotalXp\" (int), \"ActivitiesCompleted\" (int), \"CurrentStreak\" (int), \"LongestStreak\" (int), \"LastActivityDate\" (timestamp)\n" +
+            "3. \"UserBadges\" (ub) — Emblemas já conquistados pelos usuários:\n" +
+            "   - \"Id\" (uuid PK), \"UserId\" (uuid FK->Users.Id), \"BadgeId\" (uuid FK->Badges.Id), \"EarnedAt\" (timestamp), \"IsDisplayed\" (boolean)\n" +
+            "4. \"Badges\" (b) — Catálogo de emblemas:\n" +
+            "   - \"Id\" (uuid PK), \"Name\" (varchar), \"Rarity\" (int: 0=Comum, 1=Raro, 2=Épico, 3=Lendário), \"IsActive\" (boolean)\n" +
+            "5. \"Processes\" (p) — Processos operacionais submetidos/homologados:\n" +
+            "   - \"Id\" (uuid PK), \"Title\" (varchar), \"CategoryId\" (uuid FK->Categories.Id), \"AuthorId\" (uuid FK->Users.Id), \"Status\" (int: 0=Pending, 1=Approved, 2=Rejected), \"CreatedAt\" (timestamp)\n" +
+            "6. \"Contents\" (c) — Itens da Base de Conhecimento (Estudos de Caso, Artigos, Erros Comuns):\n" +
+            "   - \"Id\" (uuid PK), \"Title\" (varchar), \"Type\" (int: 0=CaseStudy, 1=Article, 2=CommonError), \"CategoryId\" (uuid FK->Categories.Id), \"AuthorId\" (uuid FK->Users.Id), \"Status\" (int: 0=Pending, 1=Approved, 2=Rejected), \"CreatedAt\" (timestamp)\n" +
+            "7. \"Categories\" (cat) — Categorias/áreas:\n" +
+            "   - \"Id\" (uuid PK), \"Name\" (varchar)\n" +
+            "8. \"Activities\" (a) e \"Quizzes\" (q) — Atividades de treinamento:\n" +
+            "   - \"Activities\": \"Id\" (uuid PK), \"Title\" (varchar), \"Type\" (int: 0=Quiz, 1=OpenQuestion), \"XpAmount\" (int), \"Level\" (int: 0=Beginner, 1=Intermediate, 2=Advanced), \"AuthorId\" (uuid)\n" +
+            "   - \"Quizzes\": \"Id\" (uuid PK), \"Title\" (varchar), \"Modality\" (varchar), \"ActivityId\" (uuid FK->Activities.Id)\n" +
+            "9. \"UserActivities\" (ua) — Conclusões e notas de atividades por usuário:\n" +
+            "   - \"Id\" (uuid PK), \"UserId\" (uuid FK->Users.Id), \"ActivityId\" (uuid FK->Activities.Id), \"Completed\" (boolean), \"Score\" (int: 0..100), \"CompletedAt\" (timestamp)\n" +
+            "10. \"LearningLogs\" (l) — Histórico de ações/aprovações:\n" +
+            "   - \"Id\" (uuid PK), \"UserId\" (uuid FK->Users.Id), \"Action\" (varchar: ex. 'QUIZ_XP_APPROVED', 'PROCESS_REVIEW_APPROVED', 'PROCESS_REVIEW_PENDING', 'QUIZ_XP_PENDING'), \"Details\" (text JSON), \"CreatedAt\" (timestamp)\n" +
+            "11. \"ForumQuestions\" (fq) e \"ForumComments\" (fc) — Fórum de dúvidas:\n" +
+            "   - \"ForumQuestions\": \"Id\" (uuid PK), \"Title\" (varchar), \"AuthorId\" (uuid nullable), \"Votes\" (int), \"Tag\" (varchar), \"HasBestAnswer\" (boolean), \"IsKnownError\" (boolean), \"CreatedAt\" (timestamp)\n" +
+            "   - \"ForumComments\": \"Id\" (uuid PK), \"ForumQuestionId\" (uuid FK->ForumQuestions.Id), \"AuthorId\" (uuid nullable), \"Votes\" (int), \"IsSolution\" (boolean), \"CreatedAt\" (timestamp)\n" +
+            "12. \"StoreRedemptions\" (sr) — Resgates de recompensas na Loja NexP:\n" +
+            "   - \"Id\" (uuid PK), \"UserId\" (uuid FK->Users.Id), \"Cost\" (int), \"Status\" (int: 0=Pending, 1=Approved, 2=Rejected), \"CreatedAt\" (timestamp)\n\n" +
+            "=== REGRAS OBRIGATÓRIAS DA QUERY ===\n" +
+            "1. Retorne SOMENTE o SQL SELECT puro, sem ponto e vírgula, sem explicações, sem comentários e sem blocos markdown.\n" +
+            "2. Use APENAS tabelas e colunas listadas acima, sempre com aspas duplas exatas em PascalCase.\n" +
+            "3. Retorne exatamente uma coluna: SELECT u.\"Id\" (ou SELECT DISTINCT u.\"Id\") FROM \"Users\" u.\n" +
+            "4. Filtre SEMPRE u.\"Role\" = 0 (apenas colaboradores comuns, nunca administradores).\n" +
+            "5. Inclua SEMPRE AND NOT EXISTS (SELECT 1 FROM \"UserBadges\" ub WHERE ub.\"UserId\" = u.\"Id\" AND ub.\"BadgeId\" = @BadgeId).\n" +
+            "6. Coloque os valores numéricos/critérios diretamente na query conforme a regra descrita (NÃO use @RequiredPoints).";
 
         var userPrompt =
             $"Nome do Emblema: {badgeName}\n" +
-            $"Regra desejada: {ruleDescription}\n" +
-            $"Pontuação/Meta sugerida (@RequiredPoints): {requiredPoints}\n" +
-            "Retorne apenas a consulta SQL SELECT.";
+            $"Regra de conquista desejada: {ruleDescription}\n" +
+            "Gere apenas a consulta SQL SELECT PostgreSQL válida seguindo rigorosamente o schema acima.";
 
         var payload = new
         {
