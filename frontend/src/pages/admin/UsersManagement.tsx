@@ -330,16 +330,31 @@ export default function UsersManagement() {
     setIsGeneratingAi(true)
     const { user, activity } = selectedActivityModal
     try {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(activity.id)
       const res = await quizzesApi.generateInsight(
         {
+          attemptLogId: isUuid ? activity.id : undefined,
+          userId: user.id,
           userName: user.fullName,
           activityTitle: activity.title,
           score: activity.score,
-          qaList: activity.qaList,
         },
         token || undefined
       )
       setAiInsightDraft(res.insight)
+      if (res.qaList && res.qaList.length > 0) {
+        setSelectedActivityModal((prev) =>
+          prev
+            ? {
+                ...prev,
+                activity: {
+                  ...prev.activity,
+                  qaList: res.qaList!,
+                },
+              }
+            : prev
+        )
+      }
       showToast(
         res.usedGemini ? 'Insight gerado com Gemini IA!' : 'Insight gerado (modo fallback)!',
         {

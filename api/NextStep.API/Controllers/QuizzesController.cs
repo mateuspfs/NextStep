@@ -668,7 +668,149 @@ public class QuizzesController : ControllerBase
         var userName = string.IsNullOrWhiteSpace(request.UserName) ? "Colaborador" : request.UserName.Trim();
         var activityTitle = string.IsNullOrWhiteSpace(request.ActivityTitle) ? "Atividade" : request.ActivityTitle.Trim();
         var score = string.IsNullOrWhiteSpace(request.Score) ? "N/A" : request.Score.Trim();
-        var qaList = request.QaList ?? new List<InsightQuestionAnswerDto>();
+        var qaList = new List<InsightQuestionAnswerDto>();
+        Guid? resolvedQuizId = request.QuizId;
+
+        // 1. Busca direta no banco (LearningLogs) para evitar trafegar qaList grande do frontend
+        LearningLog? matchedLog = null;
+        if (request.AttemptLogId.HasValue && request.AttemptLogId.Value != Guid.Empty)
+        {
+            matchedLog = await _context.LearningLogs
+                .AsNoTracking()
+                .Include(l => l.User)
+                .FirstOrDefaultAsync(l => l.Id == request.AttemptLogId.Value);
+        }
+
+        if (matchedLog == null && request.UserId.HasValue && request.UserId.Value != Guid.Empty)
+        {
+            var userLogs = await _context.LearningLogs
+                .AsNoTracking()
+                .Include(l => l.User)
+                .Where(l => l.UserId == request.UserId.Value &&
+                            (l.Action == "QUIZ_XP_PENDING" || l.Action == "QUIZ_XP_APPROVED" || l.Action == "QUIZ_XP_REJECTED"))
+                .OrderByDescending(l => l.CreatedAt)
+                .Take(30)
+                .ToListAsync();
+
+            foreach (var log in userLogs)
+            {
+                if (string.IsNullOrWhiteSpace(log.Details)) continue;
+                try
+                {
+                    var doc = JsonSerializer.Deserialize<JsonElement>(log.Details);
+                    var logQuizIdStr = doc.TryGetProperty("quizId", out var qidEl) ? qidEl.GetString() : null;
+                    var logQuizTitle = doc.TryGetProperty("quizTitle", out var qtEl) ? qtEl.GetString() : null;
+
+                    var matchesQuizId = resolvedQuizId.HasValue &&
+                                        Guid.TryParse(logQuizIdStr, out var parsedQid) &&
+                                        parsedQid == resolvedQuizId.Value;
+                    var matchesTitle = !string.IsNullOrWhiteSpace(logQuizTitle) &&
+                                       string.Equals(logQuizTitle.Trim(), activityTitle, StringComparison.OrdinalIgnoreCase);
+
+                    if (matchesQuizId || matchesTitle)
+                    {
+                        matchedLog = log;
+                        break;
+                    }
+                }
+                catch { }
+            }
+        }
+
+        if (matchedLog != null)
+        {
+            if (matchedLog.User != null && !string.IsNullOrWhiteSpace(matchedLog.User.FullName))
+            {
+                userName = matchedLog.User.FullName;
+            }
+
+            if (!string.IsNullOrWhiteSpace(matchedLog.Details))
+            {
+                try
+                {
+                    var doc = JsonSerializer.Deserialize<JsonElement>(matchedLog.Details);
+                    if (doc.TryGetProperty("quizTitle", out var qtEl) && !string.IsNullOrWhiteSpace(qtEl.GetString()))
+                    {
+                        activityTitle = qtEl.GetString()!.Trim();
+                    }
+                    if (!resolvedQuizId.HasValue && doc.TryGetProperty("quizId", out var qidEl) && Guid.TryParse(qidEl.GetString(), out var parsedQid))
+                    {
+                        resolvedQuizId = parsedQid;
+                    }
+                    if (doc.TryGetProperty("scorePercentage", out var spEl))
+                    {
+                        var pct = spEl.GetInt32();
+                        var cc = doc.TryGetProperty("correctCount", out var ccEl) ? ccEl.GetInt32() : 0;
+                        var tq = doc.TryGetProperty("totalQuestions", out var tqEl) ? tqEl.GetInt32() : 0;
+                        score = tq > 0 ? $"{pct}% ({cc}/{tq})" : $"{pct}%";
+                    }
+                    if (doc.TryGetProperty("qaList", out var qaEl) && qaEl.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in qaEl.EnumerateArray())
+                        {
+                            var qText = item.TryGetProperty("questionText", out var qtProp)
+                                ? qtProp.GetString()
+                                : (item.TryGetProperty("question", out var qProp) ? qProp.GetString() : null);
+
+                            if (string.IsNullOrWhiteSpace(qText)) continue;
+
+                            qaList.Add(new InsightQuestionAnswerDto
+                            {
+                                Question = qText.Trim(),
+                                UserAnswer = item.TryGetProperty("userAnswer", out var uaProp) ? (uaProp.GetString() ?? "Não respondida") : "Não respondida",
+                                CorrectAnswer = item.TryGetProperty("correctAnswer", out var caProp) ? (caProp.GetString() ?? string.Empty) : string.Empty,
+                                IsCorrect = item.TryGetProperty("isCorrect", out var icProp) && icProp.GetBoolean()
+                            });
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        // 2. Se não encontrou no log (ex.: tentativa antiga antes de salvar qaList em text), usa fallback do request ou das questões do Quiz no banco
+        if (qaList.Count == 0 && request.QaList != null && request.QaList.Count > 0)
+        {
+            qaList = request.QaList;
+        }
+
+        if (qaList.Count == 0)
+        {
+            Quiz? quizEntity = null;
+            if (resolvedQuizId.HasValue)
+            {
+                quizEntity = await _context.Quizzes
+                    .AsNoTracking()
+                    .Include(q => q.QuizQuestions)
+                        .ThenInclude(qq => qq.Options)
+                    .FirstOrDefaultAsync(q => q.Id == resolvedQuizId.Value);
+            }
+            if (quizEntity == null && !string.IsNullOrWhiteSpace(activityTitle))
+            {
+                var lowerTitle = activityTitle.ToLower();
+                quizEntity = await _context.Quizzes
+                    .AsNoTracking()
+                    .Include(q => q.QuizQuestions)
+                        .ThenInclude(qq => qq.Options)
+                    .FirstOrDefaultAsync(q => q.Title.ToLower() == lowerTitle);
+            }
+
+            if (quizEntity?.QuizQuestions != null)
+            {
+                foreach (var qq in quizEntity.QuizQuestions.OrderBy(q => q.CreatedAt))
+                {
+                    var (cleanQ, _) = DecodeQuestionText(qq.QuestionText, quizEntity.Modality, qq.Options.Count);
+                    var correctOpt = qq.Options.FirstOrDefault(o => o.IsCorrect)?.OptionText ?? string.Empty;
+                    qaList.Add(new InsightQuestionAnswerDto
+                    {
+                        Question = cleanQ,
+                        UserAnswer = "Resposta registrada em tentativa anterior",
+                        CorrectAnswer = correctOpt,
+                        IsCorrect = false
+                    });
+                }
+            }
+        }
 
         var geminiInsight = await _geminiAiService.GenerateLearningInsightAsync(
             userName,
@@ -676,17 +818,38 @@ public class QuizzesController : ControllerBase
             score,
             qaList);
 
+        var wrongOnes = qaList.Where(q => !q.IsCorrect).ToList();
+        var wrongQaItems = wrongOnes.Select(w => new
+        {
+            question = w.Question,
+            correctAnswer = w.CorrectAnswer
+        }).ToList();
+        var wrongQuestionsSummary = wrongOnes.Select(w => w.Question).ToList();
+
         if (!string.IsNullOrWhiteSpace(geminiInsight))
         {
-            return Ok(new { insight = geminiInsight, usedGemini = true });
+            return Ok(new
+            {
+                insight = geminiInsight,
+                usedGemini = true,
+                qaList,
+                wrongQaItems,
+                wrongQuestionsSummary
+            });
         }
 
-        var wrongOnes = qaList.Where(q => !q.IsCorrect).ToList();
         var fallbackInsight = wrongOnes.Count > 0
             ? $"Diagnóstico para {userName} na atividade \"{activityTitle}\" ({score}): O colaborador demonstrou boa base nos fluxos avaliados, mas apresentou lacuna conceitual em \"{wrongOnes[0].Question}\". Recomenda-se incluir esta questão em uma atividade de fixação dirigida e revisar o documento correspondente na Base de Conhecimento."
             : $"Diagnóstico para {userName} na atividade \"{activityTitle}\" ({score}): Aproveitamento integral! Colaborador apto para atuar como referência técnica neste tema.";
 
-        return Ok(new { insight = fallbackInsight, usedGemini = false });
+        return Ok(new
+        {
+            insight = fallbackInsight,
+            usedGemini = false,
+            qaList,
+            wrongQaItems,
+            wrongQuestionsSummary
+        });
     }
 
     [HttpPost("{id:guid}/submit")]
@@ -842,25 +1005,13 @@ public class QuizzesController : ControllerBase
             qaList = questionFeedback
         });
 
-        var safeLogPayload = fullLogPayload.Length <= 990
-            ? fullLogPayload
-            : JsonSerializer.Serialize(new
-            {
-                quizId = quiz.Id,
-                quizTitle = quiz.Title,
-                scorePercentage,
-                correctCount,
-                totalQuestions,
-                xpEarned
-            });
-
-        // NexPoints só serão creditados após aprovação do Administrador
+        // NexPoints só serão creditados após aprovação do Administrador (Details é coluna PostgreSQL text)
         await _context.LearningLogs.AddAsync(new LearningLog
         {
             Id = Guid.NewGuid(),
             UserId = user.Id,
             Action = "QUIZ_XP_PENDING",
-            Details = safeLogPayload,
+            Details = fullLogPayload,
             CreatedAt = DateTime.UtcNow
         });
 
@@ -1862,10 +2013,13 @@ public class AssignQuizUsersRequest
 
 public class GenerateLearningInsightRequest
 {
+    public Guid? AttemptLogId { get; set; }
+    public Guid? UserId { get; set; }
+    public Guid? QuizId { get; set; }
     public string UserName { get; set; } = string.Empty;
     public string ActivityTitle { get; set; } = string.Empty;
     public string Score { get; set; } = string.Empty;
-    public List<InsightQuestionAnswerDto> QaList { get; set; } = new();
+    public List<InsightQuestionAnswerDto>? QaList { get; set; }
 }
 
 public class GenerateTeamInsightRequest

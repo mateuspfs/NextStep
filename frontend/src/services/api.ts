@@ -547,10 +547,13 @@ export const quizzesApi = {
   delete: (id: string, token?: string) => apiRequest(`/quizzes/${id}`, { method: 'DELETE', token }),
   generateInsight: (
     data: {
-      userName: string
-      activityTitle: string
-      score: string
-      qaList: {
+      attemptLogId?: string
+      userId?: string
+      quizId?: string
+      userName?: string
+      activityTitle?: string
+      score?: string
+      qaList?: {
         question: string
         userAnswer: string
         correctAnswer: string
@@ -559,7 +562,18 @@ export const quizzesApi = {
     },
     token?: string
   ) =>
-    apiRequest<{ insight: string; usedGemini: boolean }>('/quizzes/generate-insight', {
+    apiRequest<{
+      insight: string
+      usedGemini: boolean
+      qaList?: {
+        question: string
+        userAnswer: string
+        correctAnswer: string
+        isCorrect: boolean
+      }[]
+      wrongQaItems?: { question: string; correctAnswer: string }[]
+      wrongQuestionsSummary?: string[]
+    }>('/quizzes/generate-insight', {
       method: 'POST',
       body: data,
       token,
