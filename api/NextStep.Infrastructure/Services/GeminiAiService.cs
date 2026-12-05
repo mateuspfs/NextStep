@@ -68,12 +68,23 @@ public class GeminiAiService : IGeminiAiService
         var isTrueFalse = modality.Contains("Verdadeiro", StringComparison.OrdinalIgnoreCase);
         var isOpen = modality.Contains("Aberta", StringComparison.OrdinalIgnoreCase) ||
                      modality.Contains("Dissertativa", StringComparison.OrdinalIgnoreCase);
+        var isFillBlank = modality.Contains("Lacuna", StringComparison.OrdinalIgnoreCase);
+        var isDragAndDrop = modality.Contains("Arrastar", StringComparison.OrdinalIgnoreCase);
 
         var modalityRules = isTrueFalse
-            ? "Cada questão deve apresentar uma afirmação objetiva e exatamente 2 opções: 'Verdadeiro' e 'Falso', com exatamente 1 marcada como isCorrect = true."
+            ? "MODALIDADE VERDADEIRO OU FALSO: Cada questão deve apresentar uma afirmação objetiva e clara sobre o conteúdo. " +
+              "O array 'options' DEVE conter EXATAMENTE 2 opções com 'optionText' igual a 'Verdadeiro' e 'Falso' (sem explicação extra no texto da opção), " +
+              "sendo EXATAMENTE 1 marcada com isCorrect = true e a outra isCorrect = false. Varie entre afirmações verdadeiras e falsas."
             : isOpen
-            ? "Cada questão deve ser discursiva/aberta e conter exatamente 1 opção em 'options' com isCorrect = true representando o gabarito esperado de referência."
-            : "Cada questão deve ter exatamente 4 alternativas plausíveis, sendo exatamente 1 com isCorrect = true e 3 incorretas (isCorrect = false).";
+            ? "MODALIDADE PERGUNTAS ABERTAS (DISSERTATIVA): Cada questão deve ser uma pergunta técnica aberta/discursiva que exija explicação do colaborador. " +
+              "O array 'options' DEVE conter EXATAMENTE 1 item com isCorrect = true contendo o gabarito esperado de referência (2 a 3 frases objetivas com os conceitos-chave esperados)."
+            : isFillBlank
+            ? "MODALIDADE PREENCHER LACUNAS: Cada 'questionText' DEVE ser uma frase objetiva contendo exatamente '__________' (10 underscores) no lugar de um termo/palavra-chave omitido do texto. " +
+              "O array 'options' DEVE conter EXATAMENTE 4 termos/palavras curtas (1 a 4 palavras cada), sendo EXATAMENTE 1 com isCorrect = true (a palavra/termo exato que completa a lacuna) e 3 distratores plausíveis com isCorrect = false."
+            : isDragAndDrop
+            ? "MODALIDADE ARRASTAR E SOLTAR (ORDENAÇÃO DE ETAPAS): Cada 'questionText' deve pedir para o colaborador ordenar na sequência correta 4 etapas/passos do tema ou procedimento. " +
+              "O array 'options' DEVE conter EXATAMENTE 1 item com isCorrect = true cujo 'optionText' contém as 4 etapas na ORDEM CORRETA separadas exatamente por ' → ' (espaço, seta →, espaço), SEM números na frente (exemplo: 'Identificar o incidente → Isolar credenciais afetadas → Aplicar correção técnica → Documentar lições aprendidas')."
+            : "MODALIDADE MÚLTIPLA ESCOLHA: Cada questão deve ter EXATAMENTE 4 alternativas plausíveis, sendo EXATAMENTE 1 com isCorrect = true e 3 incorretas (isCorrect = false).";
 
         var cleanContext = string.IsNullOrWhiteSpace(sourceContent)
             ? $"Tema corporativo: {topicTitle} (Categoria: {category})."
@@ -82,13 +93,15 @@ public class GeminiAiService : IGeminiAiService
         var systemInstruction =
             "Você é um especialista corporativo em treinamento e gestão do conhecimento da plataforma NextStep. " +
             "Gere questões didáticas, claras, em Português do Brasil (PT-BR), baseadas fielmente no conteúdo fornecido. " +
-            "Retorne exclusivamente um objeto JSON válido seguindo o schema solicitado.";
+            "Retorne exclusivamente um objeto JSON válido no formato: " +
+            "{\"questions\": [{\"questionText\": \"...\", \"options\": [{\"optionText\": \"...\", \"isCorrect\": true}]}]}.";
 
         var userPrompt =
             $"Crie exatamente {questionCount} questões de treinamento corporativo sobre o tema \"{topicTitle}\" " +
             $"(Categoria: {category}, Nível Técnico: {levelLabel}, Modalidade: {modality}).\n\n" +
-            $"Regras da modalidade: {modalityRules}\n\n" +
-            $"Conteúdo de referência da Base de Conhecimento:\n{cleanContext}";
+            $"Regras obrigatórias da modalidade:\n{modalityRules}\n\n" +
+            $"Conteúdo de referência da Base de Conhecimento:\n{cleanContext}\n\n" +
+            "Responda APENAS com o JSON válido no formato {\"questions\": [{\"questionText\": string, \"options\": [{\"optionText\": string, \"isCorrect\": boolean}]}]}.";
 
         var payload = new
         {
@@ -155,7 +168,56 @@ public class GeminiAiService : IGeminiAiService
 
             foreach (var q in validQuestions)
             {
-                if (!q.Options.Any(o => o.IsCorrect))
+                if (isTrueFalse)
+                {
+                    var trueOpt = q.Options.FirstOrDefault(o => o.OptionText.Trim().StartsWith("Verdadeiro", StringComparison.OrdinalIgnoreCase));
+                    var falseOpt = q.Options.FirstOrDefault(o => o.OptionText.Trim().StartsWith("Falso", StringComparison.OrdinalIgnoreCase));
+                    var isTrueCorrect = trueOpt != null ? trueOpt.IsCorrect : !(falseOpt?.IsCorrect ?? false);
+                    q.Options = new List<GeneratedQuizOptionDto>
+                    {
+                        new() { OptionText = "Verdadeiro", IsCorrect = isTrueCorrect },
+                        new() { OptionText = "Falso", IsCorrect = !isTrueCorrect }
+                    };
+                }
+                else if (isOpen)
+                {
+                    var refOpt = q.Options.FirstOrDefault(o => o.IsCorrect) ?? q.Options[0];
+                    q.Options = new List<GeneratedQuizOptionDto>
+                    {
+                        new() { OptionText = refOpt.OptionText.Trim(), IsCorrect = true }
+                    };
+                }
+                else if (isDragAndDrop)
+                {
+                    var correctSeq = q.Options.FirstOrDefault(o => o.IsCorrect && o.OptionText.Contains("→"));
+                    if (correctSeq != null)
+                    {
+                        q.Options = new List<GeneratedQuizOptionDto>
+                        {
+                            new() { OptionText = correctSeq.OptionText.Trim(), IsCorrect = true }
+                        };
+                    }
+                    else if (q.Options.Count >= 2)
+                    {
+                        var joined = string.Join(" → ", q.Options.Select(o => o.OptionText.Trim()).Where(s => !string.IsNullOrWhiteSpace(s)));
+                        q.Options = new List<GeneratedQuizOptionDto>
+                        {
+                            new() { OptionText = joined, IsCorrect = true }
+                        };
+                    }
+                }
+                else if (isFillBlank)
+                {
+                    if (!q.QuestionText.Contains("___"))
+                    {
+                        q.QuestionText = q.QuestionText.TrimEnd('.') + ": __________.";
+                    }
+                    if (!q.Options.Any(o => o.IsCorrect))
+                    {
+                        q.Options[0].IsCorrect = true;
+                    }
+                }
+                else if (!q.Options.Any(o => o.IsCorrect))
                 {
                     q.Options[0].IsCorrect = true;
                 }
@@ -271,6 +333,8 @@ public class GeminiAiService : IGeminiAiService
             "gemini-3.5-flash-lite",
             "gemini-3.7-flash",
             "gemini-3.6-flash",
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
             "gemini-flash-lite-latest"
         }.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 

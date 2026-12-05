@@ -15,6 +15,9 @@ import {
   XCircle,
   BarChart3,
   Calendar,
+  GripVertical,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useUser } from '../contexts/UserContext'
@@ -78,6 +81,8 @@ export default function Training() {
   const [quizzesLoading, setQuizzesLoading] = useState(false)
   const [activeQuizModal, setActiveQuizModal] = useState<QuizDto | null>(null)
   const [quizAnswers, setQuizAnswers] = useState<Record<string, { optionId?: string; text?: string }>>({})
+  const [dragOrders, setDragOrders] = useState<Record<string, string[]>>({})
+  const [draggedItem, setDraggedItem] = useState<{ questionId: string; index: number } | null>(null)
   const [quizResult, setQuizResult] = useState<QuizSubmissionResult | null>(null)
   const [isSubmittingQuiz, setIsSubmittingQuiz] = useState(false)
 
@@ -211,9 +216,75 @@ export default function Training() {
     }
   }
 
+  const getModalityKind = (modality?: string, optionsCount = 4): 'open' | 'drag' | 'fill' | 'tf' | 'mc' => {
+    const m = (modality || '').toLowerCase()
+    if (m.includes('aberta') || m.includes('dissertativa') || optionsCount === 0) return 'open'
+    if (m.includes('arrastar')) return 'drag'
+    if (m.includes('lacuna')) return 'fill'
+    if (m.includes('verdadeiro')) return 'tf'
+    return 'mc'
+  }
+
+  const extractDragSteps = (q: QuizDto['questions'][number]): string[] => {
+    const target = q.options.find((o) => o.isCorrect)?.optionText || q.options[0]?.optionText || ''
+    const parts = target
+      .split(/\s*(?:→|->|\|)\s*/)
+      .map((s) => s.replace(/^\d+[º°.)\-]\s*/, '').trim())
+      .filter(Boolean)
+    if (parts.length >= 2) return parts
+    if (q.options.length >= 2) {
+      return q.options.map((o) => o.optionText.replace(/^\d+[º°.)\-]\s*/, '').trim()).filter(Boolean)
+    }
+    return target ? [target] : []
+  }
+
+  const shuffleDistinct = (items: string[]): string[] => {
+    if (items.length <= 1) return [...items]
+    const copy = [...items]
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[copy[i], copy[j]] = [copy[j], copy[i]]
+    }
+    // Garante que a ordem inicial embaralhada não seja idêntica ao gabarito
+    if (copy.every((val, idx) => val === items[idx])) {
+      const first = copy.shift()!
+      copy.push(first)
+    }
+    return copy
+  }
+
+  const reorderDragSteps = (questionId: string, fromIdx: number, toIdx: number) => {
+    setDragOrders((prev) => {
+      const current = [...(prev[questionId] || [])]
+      if (fromIdx < 0 || toIdx < 0 || fromIdx >= current.length || toIdx >= current.length || fromIdx === toIdx) {
+        return prev
+      }
+      const [moved] = current.splice(fromIdx, 1)
+      current.splice(toIdx, 0, moved)
+      setQuizAnswers((ans) => ({
+        ...ans,
+        [questionId]: { text: current.join(' → ') },
+      }))
+      return { ...prev, [questionId]: current }
+    })
+  }
+
   const handleOpenQuizPlayer = async (quiz: QuizDto) => {
     setActiveQuizModal(quiz)
-    setQuizAnswers({})
+    const initialAnswers: Record<string, { optionId?: string; text?: string }> = {}
+    const initialDragOrders: Record<string, string[]> = {}
+
+    if (getModalityKind(quiz.modality, quiz.questions[0]?.options.length ?? 0) === 'drag') {
+      quiz.questions.forEach((q) => {
+        const steps = extractDragSteps(q)
+        const shuffled = shuffleDistinct(steps)
+        initialDragOrders[q.id] = shuffled
+        initialAnswers[q.id] = { text: shuffled.join(' → ') }
+      })
+    }
+
+    setDragOrders(initialDragOrders)
+    setQuizAnswers(initialAnswers)
     setQuizResult(null)
     setAdminQuizModalTab('questions')
     setQuizMetrics(null)
@@ -274,11 +345,14 @@ export default function Training() {
       if (activeTab === 'Quizzes' && q.level !== 0) return false
       if (activeTab === 'Abertas' && q.level < 1) return false
       if (categoryFilter !== 'Todas' && q.category !== categoryFilter) return false
-      if (
-        typeFilter !== 'Todos' &&
-        !q.modality.toLowerCase().includes(typeFilter.toLowerCase())
-      ) {
-        return false
+      if (typeFilter !== 'Todos') {
+        const modLower = q.modality.toLowerCase()
+        const filterLower = typeFilter.toLowerCase()
+        if (filterLower === 'dissertativa') {
+          if (!modLower.includes('dissertativa') && !modLower.includes('aberta')) return false
+        } else if (!modLower.includes(filterLower)) {
+          return false
+        }
       }
       if (isAdmin && assignedUserFilter !== 'Todos') {
         if (!(q.assignedUserIds || []).includes(assignedUserFilter)) {
@@ -551,9 +625,10 @@ export default function Training() {
               >
                 <option value="Todos">Todos os Tipos</option>
                 <option value="Múltipla Escolha">Múltipla Escolha</option>
-                <option value="Dissertativa">Dissertativa</option>
+                <option value="Dissertativa">Perguntas Abertas / Dissertativa</option>
                 <option value="Arrastar e Soltar">Arrastar e Soltar</option>
                 <option value="Preencher Lacunas">Preencher Lacunas</option>
+                <option value="Verdadeiro ou Falso">Verdadeiro ou Falso</option>
               </select>
               {isAdmin && (
                 <select
@@ -1244,84 +1319,344 @@ export default function Training() {
               <div className="space-y-5">
                 <p className="text-xs text-slate-600">{activeQuizModal.description}</p>
 
-                {activeQuizModal.questions.map((q, qIdx) => (
-                  <div key={q.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                    <p className="font-bold text-slate-900 text-sm">
-                      <span className="text-blue-600 mr-1.5">Questão {qIdx + 1}:</span>
-                      {q.questionText}
-                    </p>
+                {activeQuizModal.questions.map((q, qIdx) => {
+                  const modKind = getModalityKind(activeQuizModal.modality, q.options.length)
+                  return (
+                    <div key={q.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                      <p className="font-bold text-slate-900 text-sm">
+                        <span className="text-blue-600 mr-1.5">Questão {qIdx + 1}:</span>
+                        {modKind === 'fill' && !isAdmin ? 'Complete a lacuna abaixo:' : q.questionText}
+                      </p>
 
-                    {activeQuizModal.modality.toLowerCase().includes('dissertativa') ||
-                    q.options.length === 0 ? (
-                      isAdmin ? (
-                        <div className="p-3 rounded-lg bg-emerald-50/60 border border-emerald-200 text-xs text-emerald-900">
-                          <strong>Gabarito de referência (Admin):</strong>{' '}
-                          {q.options[0]?.optionText || 'Questão dissertativa aberta.'}
-                        </div>
-                      ) : (
-                        <textarea
-                          rows={3}
-                          value={quizAnswers[q.id]?.text || ''}
-                          onChange={(e) =>
-                            setQuizAnswers((prev) => ({
-                              ...prev,
-                              [q.id]: { text: e.target.value },
-                            }))
-                          }
-                          placeholder="Digite sua resposta técnica detalhada..."
-                          className="w-full p-3 text-sm border border-slate-300 rounded-lg bg-white"
-                        />
-                      )
-                    ) : (
-                      <div className="space-y-2">
-                        {q.options.map((opt, oIdx) => {
-                          const selected = !isAdmin && quizAnswers[q.id]?.optionId === opt.id
+                      {modKind === 'open' ? (
+                        /* 1. PERGUNTAS ABERTAS / DISSERTATIVA */
+                        isAdmin ? (
+                          <div className="p-3 rounded-lg bg-emerald-50/60 border border-emerald-200 text-xs text-emerald-900">
+                            <strong>Gabarito de referência (Admin):</strong>{' '}
+                            {q.options[0]?.optionText || 'Questão dissertativa aberta.'}
+                          </div>
+                        ) : (
+                          <div className="space-y-1.5">
+                            <textarea
+                              rows={4}
+                              value={quizAnswers[q.id]?.text || ''}
+                              onChange={(e) =>
+                                setQuizAnswers((prev) => ({
+                                  ...prev,
+                                  [q.id]: { text: e.target.value },
+                                }))
+                              }
+                              placeholder="Escreva sua resposta técnica detalhada utilizando os conceitos do tema..."
+                              className="w-full p-3 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            />
+                            <p className="text-[11px] text-slate-500 flex items-center justify-between">
+                              <span>Mínimo recomendado: 15 caracteres com termos técnicos do tema.</span>
+                              <span>{(quizAnswers[q.id]?.text || '').trim().length} caracteres</span>
+                            </p>
+                          </div>
+                        )
+                      ) : modKind === 'drag' ? (
+                        /* 2. ARRASTAR E SOLTAR (ORDENAÇÃO INTERATIVA) */
+                        (() => {
+                          const correctSteps = extractDragSteps(q)
+                          const userSteps = dragOrders[q.id] || correctSteps
                           return isAdmin ? (
-                            <div
-                              key={opt.id}
-                              className={`w-full text-left p-3 rounded-lg text-sm border flex items-center justify-between ${
-                                opt.isCorrect
-                                  ? 'bg-emerald-50/60 border-emerald-300 text-emerald-950 font-medium'
-                                  : 'bg-white border-slate-200 text-slate-700'
-                              }`}
-                            >
-                              <span>
-                                <strong className="mr-2">{String.fromCharCode(65 + oIdx)})</strong>
-                                {opt.optionText}
+                            <div className="space-y-1.5">
+                              <span className="text-[11px] font-bold text-emerald-700 uppercase">
+                                Sequência Correta (Gabarito Admin):
                               </span>
-                              {opt.isCorrect && (
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 shrink-0 ml-2 inline-flex items-center gap-1">
-                                  <CheckCircle2 className="w-3 h-3" /> Gabarito Admin
+                              <div className="space-y-1.5">
+                                {correctSteps.map((step, sIdx) => (
+                                  <div
+                                    key={sIdx}
+                                    className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200 text-sm text-emerald-950 flex items-center gap-2.5"
+                                  >
+                                    <span className="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                                      {sIdx + 1}º
+                                    </span>
+                                    <span>{step}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="space-y-2">
+                              <p className="text-xs text-slate-500">
+                                Arraste os cartões (ou use as setas ↑/↓) para colocá-los na ordem correta de execução:
+                              </p>
+                              <div className="space-y-2">
+                                {userSteps.map((step, sIdx) => {
+                                  const isDragging =
+                                    draggedItem?.questionId === q.id && draggedItem.index === sIdx
+                                  return (
+                                    <div
+                                      key={`${q.id}-step-${sIdx}-${step}`}
+                                      draggable
+                                      onDragStart={() => setDraggedItem({ questionId: q.id, index: sIdx })}
+                                      onDragOver={(e) => e.preventDefault()}
+                                      onDrop={(e) => {
+                                        e.preventDefault()
+                                        if (draggedItem && draggedItem.questionId === q.id) {
+                                          reorderDragSteps(q.id, draggedItem.index, sIdx)
+                                        }
+                                        setDraggedItem(null)
+                                      }}
+                                      onDragEnd={() => setDraggedItem(null)}
+                                      className={`p-3 rounded-lg border bg-white text-sm flex items-center justify-between gap-3 cursor-grab active:cursor-grabbing transition-all select-none ${
+                                        isDragging
+                                          ? 'border-blue-500 bg-blue-50 opacity-75 shadow-md'
+                                          : 'border-slate-200 hover:border-blue-300 hover:bg-blue-50/30'
+                                      }`}
+                                    >
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
+                                        <span className="w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                                          {sIdx + 1}º
+                                        </span>
+                                        <span className="text-slate-800 font-medium">{step}</span>
+                                      </div>
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <button
+                                          type="button"
+                                          disabled={sIdx === 0}
+                                          onClick={() => reorderDragSteps(q.id, sIdx, sIdx - 1)}
+                                          title="Mover para cima"
+                                          className="p-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                                        >
+                                          <ArrowUp className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={sIdx === userSteps.length - 1}
+                                          onClick={() => reorderDragSteps(q.id, sIdx, sIdx + 1)}
+                                          title="Mover para baixo"
+                                          className="p-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                                        >
+                                          <ArrowDown className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )
+                                })}
+                              </div>
+                            </div>
+                          )
+                        })()
+                      ) : modKind === 'fill' ? (
+                        /* 3. PREENCHER LACUNAS COM PALAVRA */
+                        (() => {
+                          const correctOpt = q.options.find((o) => o.isCorrect)
+                          const blankParts = q.questionText.split(/_{3,}/)
+                          const currentVal = quizAnswers[q.id]?.text || ''
+                          return isAdmin ? (
+                            <div className="space-y-2">
+                              <div className="p-3 rounded-lg bg-emerald-50/70 border border-emerald-200 text-sm text-emerald-950">
+                                <strong>Palavra correta (Gabarito Admin):</strong>{' '}
+                                <span className="px-2 py-0.5 rounded bg-emerald-200 text-emerald-900 font-bold">
+                                  {correctOpt?.optionText || '-'}
                                 </span>
+                              </div>
+                              {q.options.length > 1 && (
+                                <div className="flex flex-wrap gap-1.5 text-xs">
+                                  <span className="text-slate-500 font-medium mr-1">Banco de palavras:</span>
+                                  {q.options.map((opt) => (
+                                    <span
+                                      key={opt.id}
+                                      className={`px-2 py-0.5 rounded-full border ${
+                                        opt.isCorrect
+                                          ? 'bg-emerald-100 border-emerald-300 text-emerald-800 font-bold'
+                                          : 'bg-white border-slate-200 text-slate-600'
+                                      }`}
+                                    >
+                                      {opt.optionText}
+                                    </span>
+                                  ))}
+                                </div>
                               )}
                             </div>
                           ) : (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() =>
-                                setQuizAnswers((prev) => ({
-                                  ...prev,
-                                  [q.id]: { optionId: opt.id },
-                                }))
-                              }
-                              className={`w-full text-left p-3 rounded-lg text-sm border transition-all flex items-center justify-between ${
-                                selected
-                                  ? 'bg-blue-100 border-blue-500 text-blue-950 font-semibold shadow-2xs'
-                                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                              }`}
-                            >
-                              <span>
-                                <strong className="mr-2">{String.fromCharCode(65 + oIdx)})</strong>
-                                {opt.optionText}
-                              </span>
-                            </button>
+                            <div className="space-y-3">
+                              <div className="p-3.5 rounded-lg bg-white border border-slate-200 text-sm text-slate-800 leading-relaxed">
+                                {blankParts.length > 1 ? (
+                                  <>
+                                    <span>{blankParts[0]}</span>
+                                    <input
+                                      type="text"
+                                      value={currentVal}
+                                      onChange={(e) =>
+                                        setQuizAnswers((prev) => ({
+                                          ...prev,
+                                          [q.id]: { text: e.target.value },
+                                        }))
+                                      }
+                                      placeholder="digite ou selecione..."
+                                      className="mx-1.5 px-2.5 py-1 text-sm font-semibold text-blue-900 bg-blue-50 border-b-2 border-blue-500 rounded-t focus:outline-none focus:bg-blue-100 min-w-[170px]"
+                                    />
+                                    <span>{blankParts.slice(1).join('__________')}</span>
+                                  </>
+                                ) : (
+                                  <div className="space-y-2">
+                                    <p>{q.questionText}</p>
+                                    <input
+                                      type="text"
+                                      value={currentVal}
+                                      onChange={(e) =>
+                                        setQuizAnswers((prev) => ({
+                                          ...prev,
+                                          [q.id]: { text: e.target.value },
+                                        }))
+                                      }
+                                      placeholder="Digite a palavra ou termo que completa a lacuna..."
+                                      className="w-full px-3 py-2 text-sm border border-blue-300 rounded-lg bg-blue-50/40 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                    />
+                                  </div>
+                                )}
+                              </div>
+
+                              {q.options.length > 0 && (
+                                <div className="space-y-1.5">
+                                  <p className="text-[11px] font-semibold text-slate-500 uppercase">
+                                    Banco de palavras (clique para preencher ou digite acima):
+                                  </p>
+                                  <div className="flex flex-wrap gap-2">
+                                    {q.options.map((opt) => {
+                                      const isSelected =
+                                        currentVal.trim().toLowerCase() === opt.optionText.trim().toLowerCase()
+                                      return (
+                                        <button
+                                          key={opt.id}
+                                          type="button"
+                                          onClick={() =>
+                                            setQuizAnswers((prev) => ({
+                                              ...prev,
+                                              [q.id]: { text: opt.optionText },
+                                            }))
+                                          }
+                                          className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+                                            isSelected
+                                              ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                                              : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400 hover:bg-blue-50'
+                                          }`}
+                                        >
+                                          {opt.optionText}
+                                        </button>
+                                      )
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
                           )
-                        })}
-                      </div>
-                    )}
-                  </div>
-                ))}
+                        })()
+                      ) : modKind === 'tf' ? (
+                        /* 4. VERDADEIRO OU FALSO */
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {q.options.map((opt) => {
+                            const isTrueOption = opt.optionText.trim().toLowerCase().startsWith('verdadeiro')
+                            const selected = !isAdmin && quizAnswers[q.id]?.optionId === opt.id
+                            return isAdmin ? (
+                              <div
+                                key={opt.id}
+                                className={`p-3.5 rounded-xl text-sm border flex items-center justify-between ${
+                                  opt.isCorrect
+                                    ? 'bg-emerald-50 border-emerald-300 text-emerald-950 font-bold'
+                                    : 'bg-white border-slate-200 text-slate-600'
+                                }`}
+                              >
+                                <span className="inline-flex items-center gap-2">
+                                  {isTrueOption ? (
+                                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                                  ) : (
+                                    <XCircle className="w-4 h-4 text-red-500" />
+                                  )}
+                                  {opt.optionText}
+                                </span>
+                                {opt.isCorrect && (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                                    Gabarito Admin
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() =>
+                                  setQuizAnswers((prev) => ({
+                                    ...prev,
+                                    [q.id]: { optionId: opt.id },
+                                  }))
+                                }
+                                className={`p-3.5 rounded-xl text-sm font-semibold border transition-all flex items-center justify-center gap-2 ${
+                                  selected
+                                    ? isTrueOption
+                                      ? 'bg-emerald-100 border-emerald-500 text-emerald-950 shadow-xs'
+                                      : 'bg-red-100 border-red-500 text-red-950 shadow-xs'
+                                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                                }`}
+                              >
+                                {isTrueOption ? (
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                                ) : (
+                                  <XCircle className="w-4 h-4 text-red-500" />
+                                )}
+                                {opt.optionText}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      ) : (
+                        /* 5. MÚLTIPLA ESCOLHA (QUIZ) */
+                        <div className="space-y-2">
+                          {q.options.map((opt, oIdx) => {
+                            const selected = !isAdmin && quizAnswers[q.id]?.optionId === opt.id
+                            return isAdmin ? (
+                              <div
+                                key={opt.id}
+                                className={`w-full text-left p-3 rounded-lg text-sm border flex items-center justify-between ${
+                                  opt.isCorrect
+                                    ? 'bg-emerald-50/60 border-emerald-300 text-emerald-950 font-medium'
+                                    : 'bg-white border-slate-200 text-slate-700'
+                                }`}
+                              >
+                                <span>
+                                  <strong className="mr-2">{String.fromCharCode(65 + oIdx)})</strong>
+                                  {opt.optionText}
+                                </span>
+                                {opt.isCorrect && (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 shrink-0 ml-2 inline-flex items-center gap-1">
+                                    <CheckCircle2 className="w-3 h-3" /> Gabarito Admin
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() =>
+                                  setQuizAnswers((prev) => ({
+                                    ...prev,
+                                    [q.id]: { optionId: opt.id },
+                                  }))
+                                }
+                                className={`w-full text-left p-3 rounded-lg text-sm border transition-all flex items-center justify-between ${
+                                  selected
+                                    ? 'bg-blue-100 border-blue-500 text-blue-950 font-semibold shadow-2xs'
+                                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                                }`}
+                              >
+                                <span>
+                                  <strong className="mr-2">{String.fromCharCode(65 + oIdx)})</strong>
+                                  {opt.optionText}
+                                </span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200">
                   <div className="flex items-center gap-2">

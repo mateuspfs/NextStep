@@ -617,6 +617,23 @@ public class QuizzesController : ControllerBase
         int correctCount = 0;
         var questionFeedback = new List<object>();
 
+        // Detecta a modalidade do quiz para corrigir corretamente cada tipo
+        var quizModality = quiz.Activity?.Type == ActivityType.OpenQuestion ? "Perguntas Abertas" : "Múltipla Escolha";
+        if (!string.IsNullOrWhiteSpace(quiz.Description) && quiz.Description.Contains("||META||"))
+        {
+            var metaRaw = quiz.Description.Split("||META||", 2)[1];
+            var metaParts = metaRaw.Split('|');
+            if (metaParts.Length >= 2 && !string.IsNullOrWhiteSpace(metaParts[1]))
+            {
+                quizModality = metaParts[1];
+            }
+        }
+
+        var isOpenModality = quizModality.Contains("Aberta", StringComparison.OrdinalIgnoreCase) ||
+                             quizModality.Contains("Dissertativa", StringComparison.OrdinalIgnoreCase);
+        var isDragModality = quizModality.Contains("Arrastar", StringComparison.OrdinalIgnoreCase);
+        var isFillBlankModality = quizModality.Contains("Lacuna", StringComparison.OrdinalIgnoreCase);
+
         foreach (var question in quiz.QuizQuestions)
         {
             var submitted = request.Answers?.FirstOrDefault(a => a.QuestionId == question.Id);
@@ -626,7 +643,7 @@ public class QuizzesController : ControllerBase
 
             if (submitted != null)
             {
-                if (submitted.SelectedOptionId.HasValue)
+                if (submitted.SelectedOptionId.HasValue && !isDragModality && !isOpenModality)
                 {
                     var chosenOpt = question.Options.FirstOrDefault(o => o.Id == submitted.SelectedOptionId.Value);
                     if (chosenOpt != null)
@@ -638,16 +655,32 @@ public class QuizzesController : ControllerBase
                 else if (!string.IsNullOrWhiteSpace(submitted.AnswerText))
                 {
                     userAnswerText = submitted.AnswerText.Trim();
-                    if (correctOption != null)
+
+                    if (isDragModality && correctOption != null)
                     {
-                        // Check if open/fill-blank answer matches or has >= 12 chars
-                        isCorrect = userAnswerText.Equals(correctOption.OptionText, StringComparison.OrdinalIgnoreCase) ||
-                                    correctOption.OptionText.Contains(userAnswerText, StringComparison.OrdinalIgnoreCase) ||
-                                    userAnswerText.Length >= 15;
+                        var expectedSteps = SplitDragSteps(correctOption.OptionText);
+                        var submittedSteps = SplitDragSteps(userAnswerText);
+                        isCorrect = expectedSteps.Count > 0 &&
+                                    expectedSteps.Count == submittedSteps.Count &&
+                                    expectedSteps.SequenceEqual(submittedSteps);
                     }
-                    else
+                    else if (isFillBlankModality && correctOption != null)
                     {
-                        isCorrect = userAnswerText.Length >= 12;
+                        var normUser = NormalizeTextForEval(userAnswerText);
+                        var normCorrect = NormalizeTextForEval(correctOption.OptionText);
+                        isCorrect = !string.IsNullOrEmpty(normUser) &&
+                                    (normUser == normCorrect ||
+                                     (normUser.Length >= 4 && normCorrect.Contains(normUser)));
+                    }
+                    else if (isOpenModality)
+                    {
+                        isCorrect = EvaluateOpenAnswer(userAnswerText, correctOption?.OptionText);
+                    }
+                    else if (correctOption != null)
+                    {
+                        var normUser = NormalizeTextForEval(userAnswerText);
+                        var normCorrect = NormalizeTextForEval(correctOption.OptionText);
+                        isCorrect = normUser == normCorrect;
                     }
                 }
             }
@@ -1111,13 +1144,108 @@ public class QuizzesController : ControllerBase
         };
     }
 
+    private static string NormalizeTextForEval(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input)) return string.Empty;
+        var normalized = input.Trim().ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD);
+        var sb = new System.Text.StringBuilder(normalized.Length);
+        foreach (var ch in normalized)
+        {
+            var cat = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch);
+            if (cat != System.Globalization.UnicodeCategory.NonSpacingMark)
+            {
+                sb.Append(char.IsLetterOrDigit(ch) || char.IsWhiteSpace(ch) ? ch : ' ');
+            }
+        }
+        return Regex.Replace(sb.ToString(), @"\s+", " ").Trim();
+    }
+
+    private static List<string> SplitDragSteps(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return new List<string>();
+        var parts = Regex.Split(raw, @"\s*(?:→|->|\|)\s*");
+        return parts
+            .Select(p => Regex.Replace(p.Trim(), @"^\d+[º°\.\)\-]\s*", ""))
+            .Select(NormalizeTextForEval)
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .ToList();
+    }
+
+    private static bool EvaluateOpenAnswer(string userAnswer, string? referenceAnswer)
+    {
+        var normUser = NormalizeTextForEval(userAnswer);
+        var userWords = normUser.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => w.Length >= 3)
+            .Distinct()
+            .ToList();
+
+        if (normUser.Length < 15 || userWords.Count < 3)
+            return false;
+
+        if (string.IsNullOrWhiteSpace(referenceAnswer))
+            return true;
+
+        var stopwords = new HashSet<string>
+        {
+            "para", "com", "sem", "que", "dos", "das", "nos", "nas", "por", "uma", "uns", "umas",
+            "como", "mais", "menos", "sobre", "entre", "apos", "antes", "deve", "devem", "ser",
+            "sao", "esta", "estao", "isso", "este", "esta", "esse", "essa", "pelo", "pela", "todo", "toda"
+        };
+
+        var refKeywords = NormalizeTextForEval(referenceAnswer)
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => w.Length >= 4 && !stopwords.Contains(w))
+            .Distinct()
+            .ToList();
+
+        if (refKeywords.Count == 0)
+            return userWords.Count >= 4;
+
+        var matches = refKeywords.Count(rk =>
+            userWords.Any(uw => uw == rk || (rk.Length >= 5 && uw.StartsWith(rk[..5])) || (uw.Length >= 5 && rk.StartsWith(uw[..5]))));
+
+        return matches >= Math.Min(2, refKeywords.Count);
+    }
+
     private static List<CreateQuizQuestionRequest> BuildAiQuestionsForTopic(
         string topic,
         string category,
         string modality,
         int level)
     {
-        if (modality.Contains("Preencher Lacunas", StringComparison.OrdinalIgnoreCase))
+        if (modality.Contains("Aberta", StringComparison.OrdinalIgnoreCase) ||
+            modality.Contains("Dissertativa", StringComparison.OrdinalIgnoreCase))
+        {
+            return new List<CreateQuizQuestionRequest>
+            {
+                new()
+                {
+                    QuestionText = $"Explique com suas palavras qual é o objetivo central do procedimento \"{topic}\" ({category}) e quais riscos operacionais ele ajuda a mitigar.",
+                    Options = new List<CreateQuizOptionRequest>
+                    {
+                        new() { OptionText = $"O procedimento \"{topic}\" padroniza a execução em {category}, garantindo rastreabilidade, qualidade técnica, conformidade e redução de retrabalho ou falhas operacionais.", IsCorrect = true }
+                    }
+                },
+                new()
+                {
+                    QuestionText = $"Descreva como o colaborador deve agir ao identificar uma exceção ou desvio durante a execução de \"{topic}\".",
+                    Options = new List<CreateQuizOptionRequest>
+                    {
+                        new() { OptionText = "Deve conter o impacto imediatamente, consultar a Central de Erros Conhecidos, registrar evidências do ocorrido e acionar a revisão técnica ou liderança para validação.", IsCorrect = true }
+                    }
+                },
+                new()
+                {
+                    QuestionText = $"Quais evidências ou critérios de validação confirmam que a entrega vinculada a \"{topic}\" está pronta para homologação final?",
+                    Options = new List<CreateQuizOptionRequest>
+                    {
+                        new() { OptionText = "Checklist completo verificado, conformidade com os padrões de segurança e qualidade, documentação atualizada na Base de Conhecimento e registro formal de aprovação.", IsCorrect = true }
+                    }
+                }
+            };
+        }
+
+        if (modality.Contains("Lacuna", StringComparison.OrdinalIgnoreCase))
         {
             return new List<CreateQuizQuestionRequest>
             {
@@ -1126,10 +1254,10 @@ public class QuizzesController : ControllerBase
                     QuestionText = $"Complete a lacuna sobre \"{topic}\": Na padronização corporativa de {category}, toda etapa crítica deve possuir registro de __________ e validação técnica.",
                     Options = new List<CreateQuizOptionRequest>
                     {
-                        new() { OptionText = "auditoria e conformidade", IsCorrect = true },
-                        new() { OptionText = "improviso manual", IsCorrect = false },
-                        new() { OptionText = "exclusão de histórico", IsCorrect = false },
-                        new() { OptionText = "acesso anônimo", IsCorrect = false }
+                        new() { OptionText = "auditoria", IsCorrect = true },
+                        new() { OptionText = "improviso", IsCorrect = false },
+                        new() { OptionText = "descarte", IsCorrect = false },
+                        new() { OptionText = "anonimato", IsCorrect = false }
                     }
                 },
                 new()
@@ -1137,10 +1265,10 @@ public class QuizzesController : ControllerBase
                     QuestionText = $"Complete a lacuna: Caso ocorra uma exceção durante a execução de \"{topic}\", o colaborador deve consultar imediatamente a __________.",
                     Options = new List<CreateQuizOptionRequest>
                     {
-                        new() { OptionText = "Central de Erros Conhecidos e Base Colaborativa", IsCorrect = true },
+                        new() { OptionText = "Central de Erros Conhecidos", IsCorrect = true },
                         new() { OptionText = "planilha pessoal offline", IsCorrect = false },
-                        new() { OptionText = "configuração de fábrica sem backup", IsCorrect = false },
-                        new() { OptionText = "fila de descarte", IsCorrect = false }
+                        new() { OptionText = "fila de descarte", IsCorrect = false },
+                        new() { OptionText = "lixeira temporária", IsCorrect = false }
                     }
                 },
                 new()
@@ -1163,24 +1291,26 @@ public class QuizzesController : ControllerBase
             {
                 new()
                 {
-                    QuestionText = $"[Ordenação / Associação] Qual é a sequência correta de execução recomendada no documento \"{topic}\"?",
+                    QuestionText = $"Arraste e ordene as etapas na sequência correta de execução recomendada para \"{topic}\":",
                     Options = new List<CreateQuizOptionRequest>
                     {
-                        new() { OptionText = "1º Triagem de requisitos → 2º Execução padronizada → 3º Revisão técnica → 4º Homologação e registro", IsCorrect = true },
-                        new() { OptionText = "1º Homologação → 2º Execução sem triagem → 3º Descarte de logs", IsCorrect = false },
-                        new() { OptionText = "1º Publicação direta → 2º Correção apenas após falha em produção", IsCorrect = false },
-                        new() { OptionText = "1º Exclusão de backup → 2º Alteração manual no servidor", IsCorrect = false }
+                        new() { OptionText = "Triagem de requisitos → Execução padronizada → Revisão técnica → Homologação e registro", IsCorrect = true }
                     }
                 },
                 new()
                 {
-                    QuestionText = $"[Associação de Conceitos] Associe corretamente a responsabilidade principal dentro do tema \"{topic}\":",
+                    QuestionText = $"Ordene corretamente o fluxo de tratamento de exceções ou incidentes dentro de \"{topic}\" ({category}):",
                     Options = new List<CreateQuizOptionRequest>
                     {
-                        new() { OptionText = "Colaborador documenta evidências e segue o checklist; Liderança valida conformidade e métricas", IsCorrect = true },
-                        new() { OptionText = "Apenas fornecedores externos podem consultar o procedimento interno", IsCorrect = false },
-                        new() { OptionText = "Nenhuma etapa precisa ser marcada no checklist interativo", IsCorrect = false },
-                        new() { OptionText = "O processo deve ser refeito do zero a cada chamada", IsCorrect = false }
+                        new() { OptionText = "Identificação da anomalia → Contenção imediata → Aplicação da solução → Documentação na Base de Conhecimento", IsCorrect = true }
+                    }
+                },
+                new()
+                {
+                    QuestionText = $"Coloque em ordem cronológica as fases de melhoria contínua aplicadas ao processo \"{topic}\":",
+                    Options = new List<CreateQuizOptionRequest>
+                    {
+                        new() { OptionText = "Coleta de métricas → Diagnóstico de gargalos → Atualização do guia → Capacitação da equipe", IsCorrect = true }
                     }
                 }
             };
@@ -1192,20 +1322,29 @@ public class QuizzesController : ControllerBase
             {
                 new()
                 {
-                    QuestionText = $"Julgue a afirmação sobre \"{topic}\": É obrigatório seguir todas as etapas de verificação e registrar anomalias na Base Colaborativa para preservar o conhecimento do time.",
+                    QuestionText = $"Sobre \"{topic}\": É obrigatório seguir todas as etapas de verificação e registrar anomalias na Base Colaborativa para preservar o conhecimento do time.",
                     Options = new List<CreateQuizOptionRequest>
                     {
-                        new() { OptionText = "Verdadeiro — Garante qualidade, rastreabilidade e aprendizado contínuo.", IsCorrect = true },
-                        new() { OptionText = "Falso — A documentação é opcional mesmo em processos críticos.", IsCorrect = false }
+                        new() { OptionText = "Verdadeiro", IsCorrect = true },
+                        new() { OptionText = "Falso", IsCorrect = false }
                     }
                 },
                 new()
                 {
-                    QuestionText = $"Julgue a afirmação: Em \"{topic}\", alterações em produção ou mudanças de fluxo podem ser aplicadas sem revisão ou validação prévia.",
+                    QuestionText = $"Em \"{topic}\", alterações em produção ou mudanças críticas de fluxo podem ser aplicadas diretamente sem revisão ou validação prévia.",
                     Options = new List<CreateQuizOptionRequest>
                     {
-                        new() { OptionText = "Falso — Toda mudança exige validação técnica e homologação.", IsCorrect = true },
-                        new() { OptionText = "Verdadeiro — Qualquer alteração pode ir direto sem testes.", IsCorrect = false }
+                        new() { OptionText = "Verdadeiro", IsCorrect = false },
+                        new() { OptionText = "Falso", IsCorrect = true }
+                    }
+                },
+                new()
+                {
+                    QuestionText = $"A documentação atualizada de \"{topic}\" ({category}) reduz o tempo de onboarding e evita retrabalho entre equipes.",
+                    Options = new List<CreateQuizOptionRequest>
+                    {
+                        new() { OptionText = "Verdadeiro", IsCorrect = true },
+                        new() { OptionText = "Falso", IsCorrect = false }
                     }
                 }
             };
